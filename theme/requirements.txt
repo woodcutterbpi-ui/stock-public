@@ -1,0 +1,19 @@
+# Python 3.10+（生产环境已验证 3.10；3.11–3.13 也可运行）
+# 版本为最低要求；生产部署建议用 `pip freeze > requirements.lock.txt` 锁定实际版本。
+
+akshare>=1.15.0
+pandas>=2.2.0
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pymysql>=1.1.1
+requests>=2.32.0
+beautifulsoup4>=4.12.0
+tzdata>=2024.1
+cryptography>=43.0.0
+
+# 可选：日历页需要；缺失时 /api/calendar 返回 503，其它功能不受影响。
+lunar_python==1.4.8
+
+# TickFlow 官方 Python SDK；需自备 API Key，遵守其服务条款。
+# 版本以官方 PyPI 为准；升级前先看 docs/tickflow-plans.md 的能力/限额变化。
+tickflow

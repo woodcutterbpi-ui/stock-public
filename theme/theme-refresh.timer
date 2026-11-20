@@ -1,0 +1,20 @@
+# 已停用：刷新改为常驻循环（theme-refresh.service，Type=simple + --loop），
+# 由数据源套餐决定批次间隔，改套餐无需 root 改 unit / daemon-reload。
+# 本文件保留作回退：需要恢复 15 秒定时器时
+#   systemctl disable --now theme-refresh.service
+#   systemctl enable --now theme-refresh.timer
+# 并把 theme-refresh.service 改回 Type=oneshot + ExecStart=scheduled_refresh.py。
+[Unit]
+Description=Theme ranking data refresh every 15 seconds during trading hours (09:26-15:01)
+
+[Timer]
+OnCalendar=*-*-* 09:26/1:00/15
+OnCalendar=*-*-* 10..11:*:00/15
+OnCalendar=*-*-* 13..14:*:00/15
+OnCalendar=*-*-* 15:01:00
+AccuracySec=1s
+Persistent=false
+Unit=theme-refresh.service
+
+[Install]
+WantedBy=timers.target

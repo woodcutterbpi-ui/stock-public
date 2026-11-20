@@ -1,0 +1,611 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  App as AntdApp,
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  Input,
+  Popconfirm,
+  Row,
+  Select,
+  Space,
+  Switch,
+  Table,
+  Tag,
+  Tooltip,
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { formatDate, parseAliases, requestJson, writeSummary } from './api';
+import ThemeAliasModal from './ThemeAliasModal';
+import ThemeParentModal from './ThemeParentModal';
+import { mapRows, orderThemes, parentMapOf, topLevelThemes } from './theme';
+import type { ThemeConfigData, WriteResult } from './types';
+
+interface Props {
+  apiBase: string;
+  canEdit: boolean;
+  markRecompute: (dates: string[]) => void;
+}
+
+interface ThemeRow {
+  key: string;
+  name: string;
+  aliases: string[];
+  enabled: boolean;
+  parent: string;
+}
+
+interface MapRow {
+  stock: string;
+  themes: string[];
+}
+
+export default function ConfigTab({ apiBase, canEdit, markRecompute }: Props) {
+  const { message } = AntdApp.useApp();
+  const [data, setData] = useState<ThemeConfigData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [addOpen, setAddOpen] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newAliases, setNewAliases] = useState('');
+  const [newParent, setNewParent] = useState('');
+  const [autoDiscover, setAutoDiscover] = useState(true);
+  const [editingTheme, setEditingTheme] = useState<string | null>(null);
+  const [parentTheme, setParentTheme] = useState<string | null>(null);
+  const loadingRef = useRef(false);
+
+  const readonly = Boolean(data && data.editable === false);
+
+  const loadConfig = useCallback(
+    async (date?: string) => {
+      if (loadingRef.current) return;
+      loadingRef.current = true;
+      setLoading(true);
+      setError('');
+      try {
+        const path = `/api/theme-config${date ? `?date=${encodeURIComponent(date)}` : ''}`;
+        const result = await requestJson<ThemeConfigData>(apiBase, path);
+        setData(result);
+        setAddOpen(false);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        loadingRef.current = false;
+        setLoading(false);
+      }
+    },
+    [apiBase],
+  );
+
+  useEffect(() => {
+    void loadConfig();
+  }, [loadConfig]);
+
+  const requireEditable = () => {
+    if (data && data.editable === false) {
+      setError(`历史配置只读：仅可修改最新交易日 ${formatDate(data.editable_date)} 的配置。`);
+      return false;
+    }
+    return true;
+  };
+
+  const pendingSuffix = (dates: string[]) =>
+    dates.length ? `待重新计算：${dates.map(formatDate).join('、')}。` : '';
+
+  const toggleTheme = async (name: string, enabled: boolean) => {
+    if (busy || loading || !data || !requireEditable()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await requestJson<WriteResult>(apiBase, '/api/themes/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ theme: name, enabled, date: data.date }),
+      });
+      const dates = result.recompute_dates || [];
+      if (dates.length) markRecompute(dates);
+      const suffix = pendingSuffix(dates);
+      message.success(`${enabled ? '已启用「' : '已停用「'}${name}」。${writeSummary(result)}${suffix}`, 6);
+      await loadConfig(data.date);
+    } catch (err) {
+      setError(
+        `${enabled ? '启用「' : '停用「'}${name}」失败：${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteTheme = async (name: string) => {
+    if (busy || loading || !data || !requireEditable()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await requestJson<WriteResult>(apiBase, '/api/themes', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ theme: name, date: data.date }),
+      });
+      const dates = result.recompute_dates || [];
+      if (dates.length) markRecompute(dates);
+      const suffix = pendingSuffix(dates);
+      message.success(`已删除题材「${result.theme || name}」。${writeSummary(result)}${suffix}`, 6);
+      await loadConfig(data.date);
+    } catch (err) {
+      setError(`删除题材失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addTheme = async () => {
+    if (busy || loading || !data || !requireEditable()) return;
+    const name = newName.trim();
+    if (!name) {
+      setError('请填写题材名。');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const result = await requestJson<WriteResult>(apiBase, '/api/themes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          theme: name,
+          aliases: parseAliases(newAliases),
+          enabled: true,
+          parent: newParent || null,
+          date: data.date,
+          discover_aliases: autoDiscover,
+        }),
+      });
+      let text = result.parent
+        ? `已新增子板块「${result.theme || name}」（父题材「${result.parent}」）。`
+        : `已新增题材「${result.theme || name}」。`;
+      if (result.aliases && result.aliases.length) {
+        text += `标签：${result.aliases.join('、')}。`;
+      }
+      if (result.auto_aliases && result.auto_aliases.length) {
+        text += `东财自动补充：${result.auto_aliases.join('、')}。`;
+      }
+      if (result.warnings && result.warnings.length) {
+        text += `${result.warnings.join('；')}。`;
+      }
+      text += writeSummary(result);
+      const dates = result.recompute_dates || [];
+      if (dates.length) markRecompute(dates);
+      const suffix = pendingSuffix(dates);
+      message.success(text + suffix, 8);
+      setNewName('');
+      setNewAliases('');
+      setNewParent('');
+      setAddOpen(false);
+      await loadConfig(data.date);
+    } catch (err) {
+      setError(`新增题材失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const themeRows = useMemo<ThemeRow[]>(() => {
+    if (!data) return [];
+    const names = Object.keys(data.aliases || {});
+    const parents = parentMapOf(data);
+    return orderThemes(names, parents).map((name) => ({
+      key: name,
+      name,
+      aliases: data.aliases[name] || [],
+      enabled: data.enabled[name] !== false,
+      parent: parents[name] || '',
+    }));
+  }, [data]);
+
+  const addParentOptions = useMemo(
+    () => [
+      { value: '', label: '顶级题材' },
+      ...topLevelThemes(data).map((name) => ({ value: name, label: name })),
+    ],
+    [data],
+  );
+
+  const actionDisabled = busy || loading || readonly || !canEdit;
+
+  const themeColumns: ColumnsType<ThemeRow> = [
+    {
+      title: '题材',
+      key: 'name',
+      width: 190,
+      render: (_, row) => (
+        <div className={row.parent ? 'theme-name-cell is-child' : 'theme-name-cell'}>
+          <span className="theme-name-text">{row.name}</span>
+          {row.parent && (
+            <Tooltip
+              title={`子板块，隶属于「${row.parent}」；别名自动并入父题材匹配`}
+            >
+              <Tag className="chip-child">子</Tag>
+            </Tooltip>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: '别名',
+      key: 'aliases',
+      render: (_, row) => {
+        const tags = row.aliases.filter(
+          (alias) => alias.trim().toLowerCase() !== row.name.trim().toLowerCase(),
+        );
+        return (
+          <span className="tag-line">
+            <Tag className="theme-name-chip">{row.name}</Tag>
+            {tags.map((alias) => (
+              <Tag key={alias} className="alias-chip">
+                {alias}
+              </Tag>
+            ))}
+            {!tags.length && <span className="tag-empty">仅题材名匹配</span>}
+          </span>
+        );
+      },
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 300,
+      render: (_, row) => (
+        <Space size={4} wrap>
+          <Button size="small" disabled={actionDisabled} onClick={() => setParentTheme(row.name)}>
+            父题材
+          </Button>
+          <Button size="small" disabled={actionDisabled} onClick={() => setEditingTheme(row.name)}>
+            编辑
+          </Button>
+          <Tooltip
+            title={
+              row.enabled
+                ? '停用后排名与洞察不展示，股票归入其它'
+                : '重新启用该题材的统计展示'
+            }
+          >
+            <Switch
+              size="small"
+              checked={row.enabled}
+              checkedChildren="启用"
+              unCheckedChildren="停用"
+              disabled={actionDisabled}
+              onChange={(checked) => void toggleTheme(row.name, checked)}
+            />
+          </Tooltip>
+          <Popconfirm
+            title={`删除题材「${row.name}」？`}
+            description="会移除题材、别名和开关，并清理引用它的手工映射；父题材会连同子板块一并删除。"
+            okText="删除"
+            cancelText="取消"
+            okButtonProps={{ danger: true }}
+            disabled={actionDisabled}
+            onConfirm={() => void deleteTheme(row.name)}
+          >
+            <Button size="small" danger disabled={actionDisabled}>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  const mapColumns: ColumnsType<MapRow> = [
+    { title: '股票', dataIndex: 'stock', key: 'stock', width: 150 },
+    {
+      title: '题材',
+      key: 'themes',
+      render: (_, row) =>
+        row.themes.length ? (
+          <span className="tag-line">
+            {row.themes.map((theme) => (
+              <Tag key={theme} className="map-tag">
+                {theme}
+              </Tag>
+            ))}
+          </span>
+        ) : (
+          <span className="tag-empty">—</span>
+        ),
+    },
+  ];
+
+  const manualRows = useMemo(() => mapRows(data?.manual), [data]);
+  const excludeRows = useMemo(() => mapRows(data?.exclude), [data]);
+
+  const versionOptions = useMemo(() => {
+    if (!data) return [];
+    if (!data.snapshots || !data.snapshots.length) {
+      return [{ value: 'root', label: '根配置（未冻结）' }];
+    }
+    return data.snapshots.map((snap) => ({
+      value: snap.date,
+      label:
+        `${snap.date}（题材 ${snap.themes}｜手工 ${snap.manual}｜排除 ${snap.exclude}` +
+        `${snap.disabled ? `｜停用 ${snap.disabled}` : ''}）`,
+    }));
+  }, [data]);
+
+  const versionValue = useMemo(() => {
+    if (!data) return undefined;
+    if (data.config_version === 'root') return 'root';
+    if ((data.snapshots || []).some((snap) => snap.date === data.config_version)) {
+      return data.config_version;
+    }
+    return data.snapshots?.[0]?.date || 'root';
+  }, [data]);
+
+  const rootText = data
+    ? `${data.root_counts.themes} / ${data.root_counts.manual} / ${data.root_counts.exclude}` +
+      `${data.root_counts.disabled ? `（停用 ${data.root_counts.disabled}）` : ''}`
+    : '—';
+
+  return (
+    <div className="tab-panel">
+      {error && (
+        <Alert
+          className="tab-alert"
+          type="error"
+          showIcon
+          message={error}
+          closable
+          onClose={() => setError('')}
+        />
+      )}
+
+      <div className="limit-meta config-meta">
+        <span className="limit-meta-item">
+          <span className="limit-meta-label">日期</span>
+          <b>{data ? formatDate(data.date) : '—'}</b>
+        </span>
+        <span className="limit-meta-item">
+          <span className="limit-meta-label">配置版本</span>
+          <b>{data ? data.config_version : '—'}</b>
+        </span>
+        <span className="limit-meta-item">
+          <span className="limit-meta-label">题材 / 停用</span>
+          <b>{data ? `${data.counts.themes} / ${data.counts.disabled || 0}` : '—'}</b>
+        </span>
+        <span className="limit-meta-item">
+          <span className="limit-meta-label">手工映射</span>
+          <b>{data ? data.counts.manual : '—'}</b>
+        </span>
+        <span className="limit-meta-item">
+          <span className="limit-meta-label">排除配置</span>
+          <b>{data ? data.counts.exclude : '—'}</b>
+        </span>
+        <span className="limit-meta-item">
+          <span className="limit-meta-label">根配置</span>
+          <b className={data?.root_differs ? 'is-warn' : undefined}>
+            {rootText}
+            {data ? (data.root_differs ? '（与生效版本不同）' : '（一致）') : ''}
+          </b>
+        </span>
+      </div>
+
+      {data && (
+        <Alert
+          className="tab-alert"
+          type={data.editable === false ? 'warning' : 'info'}
+          showIcon
+          message={
+            data.editable === false
+              ? `历史配置只读：当前查看 ${data.date === data.config_version ? data.date : `${data.date} → ${data.config_version}`}；仅可修改最新交易日 ${formatDate(data.editable_date)} 的配置。`
+              : `当前为最新交易日 ${formatDate(data.editable_date)} 的配置，可编辑；写入会同步根配置。停用只影响排名/洞察等统计页面，本页仍可查看并重新启用。`
+          }
+        />
+      )}
+
+      <Card
+        className="section-card"
+        size="small"
+        title={
+          <span className="section-title">
+            配置版本
+            <small>共 {data ? (data.snapshots || []).length : 0} 个快照</small>
+          </span>
+        }
+        extra={
+          <Space wrap>
+            <span className="admin-hint">查看版本</span>
+            <Select
+              style={{ minWidth: 360 }}
+              value={versionValue}
+              options={versionOptions}
+              loading={loading}
+              disabled={loading || !data || !versionOptions.length}
+              onChange={(value) => {
+                if (value && value !== 'root') void loadConfig(value);
+              }}
+            />
+            <Button
+              icon={<ReloadOutlined />}
+              loading={loading}
+              onClick={() =>
+                void loadConfig(
+                  data && data.config_version !== 'root' ? data.config_version : undefined,
+                )
+              }
+            >
+              刷新配置
+            </Button>
+          </Space>
+        }
+      />
+
+      <Card
+        className="section-card"
+        size="small"
+        title={
+          <span className="section-title">
+            题材与别名
+            <small>共 {themeRows.length} 个题材</small>
+          </span>
+        }
+        extra={
+          <Space>
+            <Button
+              type="primary"
+              ghost
+              icon={<PlusOutlined />}
+              disabled={actionDisabled}
+              onClick={() => {
+                setAddOpen((previous) => !previous);
+                setError('');
+              }}
+            >
+              新增题材
+            </Button>
+          </Space>
+        }
+      >
+        <div className="section-note">
+          {readonly
+            ? `历史配置只读：仅可修改最新交易日 ${data ? formatDate(data.editable_date) : '—'} 的配置。`
+            : `写入最新交易日 ${data ? formatDate(data.editable_date) : '—'} 的配置版本，并同步根配置。`}
+        </div>
+
+        {addOpen && !readonly && (
+          <div className="add-theme-box">
+            <Row gutter={[12, 10]} align="bottom">
+              <Col xs={24} md={6}>
+                <label className="field">
+                  <span className="field-label">题材名</span>
+                  <Input
+                    value={newName}
+                    placeholder="新增题材名称"
+                    onChange={(event) => setNewName(event.target.value)}
+                    onPressEnter={() => void addTheme()}
+                  />
+                </label>
+              </Col>
+              <Col xs={24} md={5}>
+                <label className="field">
+                  <span className="field-label">父题材</span>
+                  <Select
+                    style={{ width: '100%' }}
+                    value={newParent}
+                    options={addParentOptions}
+                    onChange={setNewParent}
+                  />
+                </label>
+              </Col>
+              <Col xs={24} md={7}>
+                <label className="field">
+                  <span className="field-label">别名</span>
+                  <Input
+                    value={newAliases}
+                    placeholder="逗号分隔，可留空"
+                    onChange={(event) => setNewAliases(event.target.value)}
+                    onPressEnter={() => void addTheme()}
+                  />
+                </label>
+              </Col>
+              <Col xs={24} md={6}>
+                <Checkbox
+                  checked={autoDiscover}
+                  onChange={(event) => setAutoDiscover(event.target.checked)}
+                >
+                  自动从东财补充相关标签
+                </Checkbox>
+              </Col>
+            </Row>
+            <Space className="add-theme-actions">
+              <Button type="primary" loading={busy} onClick={() => void addTheme()}>
+                创建题材
+              </Button>
+              <Button disabled={busy} onClick={() => setAddOpen(false)}>
+                取消
+              </Button>
+            </Space>
+          </div>
+        )}
+
+        <Table<ThemeRow>
+          rowKey="key"
+          size="middle"
+          loading={loading}
+          pagination={false}
+          dataSource={themeRows}
+          columns={themeColumns}
+          scroll={{ x: 900 }}
+          locale={{ emptyText: '当前版本没有配置题材。' }}
+        />
+      </Card>
+
+      <Row gutter={[16, 16]} className="map-row">
+        <Col xs={24} xl={12}>
+          <Card
+            className="section-card"
+            size="small"
+            title={
+              <span className="section-title">
+                手工映射
+                <small>共 {data ? data.counts.manual : 0} 只</small>
+              </span>
+            }
+          >
+            <Table<MapRow>
+              rowKey="stock"
+              size="small"
+              pagination={false}
+              dataSource={manualRows}
+              columns={mapColumns}
+              locale={{ emptyText: '暂无手工映射' }}
+            />
+          </Card>
+        </Col>
+        <Col xs={24} xl={12}>
+          <Card
+            className="section-card"
+            size="small"
+            title={
+              <span className="section-title">
+                排除配置
+                <small>共 {data ? data.counts.exclude : 0} 只</small>
+              </span>
+            }
+          >
+            <Table<MapRow>
+              rowKey="stock"
+              size="small"
+              pagination={false}
+              dataSource={excludeRows}
+              columns={mapColumns}
+              locale={{ emptyText: '暂无排除配置' }}
+            />
+          </Card>
+        </Col>
+      </Row>
+
+      <ThemeAliasModal
+        open={Boolean(editingTheme)}
+        theme={editingTheme}
+        data={data}
+        apiBase={apiBase}
+        markRecompute={markRecompute}
+        onClose={() => setEditingTheme(null)}
+        onSaved={(date) => void loadConfig(date)}
+      />
+      <ThemeParentModal
+        open={Boolean(parentTheme)}
+        theme={parentTheme}
+        data={data}
+        apiBase={apiBase}
+        markRecompute={markRecompute}
+        onClose={() => setParentTheme(null)}
+        onSaved={(date) => void loadConfig(date)}
+      />
+    </div>
+  );
+}

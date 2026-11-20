@@ -1,0 +1,10 @@
+node_modules
+local-app/node_modules
+dist
+local-app/dist
+.env
+.env.*
+.swc
+.temp
+.rn_temp
+*.log

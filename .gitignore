@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Historical ranking CSVs and raw market data
+theme/data/
+
+# Dated config snapshots (imported into MySQL; kept on disk as archives only)
+theme/config_versions/
+
+# Runtime display-mode state (calendar/theme switch)
+theme/almanac/display_mode.json
+
+# TLS certificates and private keys
+theme/certs/
+*.key
+*.pem
+
+# Frontend dependencies and build output
+web/node_modules/
+web/dist/
+web/local-app/node_modules/
+web/local-app/dist/
+web/.swc/
+web/.temp/
+web/.rn_temp/
+
+# Local tooling and environment files
+.claude/
+*.local
+*.log
+.DS_Store
+
+# Local environment files (keep the example)
+.env
+theme/.env
+web/.env
+!*.env.example
+
+# Debug artifacts, screenshots, and temporary payloads
+.tmp-*
+.debug*
+.shot-*.png
+.preview-qr.png
+.workbuddy/
+
+# Accidental pnpm lockfiles (the project uses npm)
+web/pnpm-lock.yaml
+web/local-app/pnpm-lock.yaml
+
+# Python virtualenv
+.venv/
+venv/

@@ -1,0 +1,19 @@
+[Unit]
+Description=Theme intraday strength collector
+After=network-online.target theme-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 部署前按实际用户和路径修改。
+User=stock
+WorkingDirectory=/opt/stock-theme/theme
+EnvironmentFile=/opt/stock-theme/.env
+ExecStart=/usr/bin/python3 intraday_collector.py --loop
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

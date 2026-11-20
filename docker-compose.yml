@@ -1,0 +1,71 @@
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root}
+      MYSQL_DATABASE: ${STOCK_DB_NAME:-stock_theme}
+      MYSQL_USER: ${STOCK_DB_USER:-stock}
+      MYSQL_PASSWORD: ${STOCK_DB_PASSWORD:-change-me}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # 仅在数据卷为空时执行；库名固定为 stock_theme（见 db_schema.sql）。
+      - ./theme/db_schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    ports:
+      # 仅绑定本机回环，避免 3306 直接暴露到公网；容器内 api 通过服务名 mysql 访问，不受影响。
+      - "127.0.0.1:3306:3306"
+
+  api:
+    build:
+      context: .
+      dockerfile: theme/Dockerfile
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      STOCK_DB_HOST: mysql
+      STOCK_DB_PORT: "3306"
+      STOCK_DB_NAME: ${STOCK_DB_NAME:-stock_theme}
+      STOCK_DB_USER: ${STOCK_DB_USER:-stock}
+      STOCK_DB_PASSWORD: ${STOCK_DB_PASSWORD:-change-me}
+      API_HOST: 0.0.0.0
+      API_PORT: "8000"
+      API_SSL: "0"
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+      DEMO_MODE: ${DEMO_MODE:-0}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      # 仅绑定本机回环：对外统一经 web(nginx) 的 /api 反代，8000 不直接暴露公网。
+      - "127.0.0.1:8000:8000"
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        TARO_APP_API_BASE: ""
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O /dev/null http://127.0.0.1/ && wget -q -O /dev/null http://127.0.0.1/local-app/ || exit 1
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mysql_data:

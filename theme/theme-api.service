@@ -1,0 +1,19 @@
+[Unit]
+Description=Theme ranking FastAPI service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 部署前按实际用户、路径和 env 文件修改。
+User=stock
+WorkingDirectory=/opt/stock-theme/theme
+EnvironmentFile=/opt/stock-theme/.env
+ExecStart=/usr/bin/python3 -m uvicorn api:app --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

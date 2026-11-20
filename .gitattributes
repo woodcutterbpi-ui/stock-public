@@ -1,0 +1,6 @@
+# 统一按 LF 检出，避免 Windows(CRLF) 下容器构建脚本（Dockerfile RUN / *.sh）执行失败
+* text=auto eol=lf
+
+Dockerfile text eol=lf
+*.dockerfile text eol=lf
+*.sh text eol=lf
