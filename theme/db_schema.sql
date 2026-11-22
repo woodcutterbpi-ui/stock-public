@@ -13,22 +13,18 @@ CREATE TABLE IF NOT EXISTS config_version (
   PRIMARY KEY (version_id)
 ) ENGINE=InnoDB;
 
+-- One row per (version, theme); aliases is a JSON array in display order.
+-- 已有库从「一行一个别名」升级：先跑 python3 migrate_alias_json.py。
 CREATE TABLE IF NOT EXISTS theme_alias (
   version_id CHAR(8) NOT NULL,
   theme VARCHAR(64) NOT NULL,
   parent VARCHAR(64) NULL DEFAULT NULL,
-  alias VARCHAR(64) NOT NULL,
+  aliases JSON NOT NULL,
   theme_order INT NOT NULL DEFAULT 0,
-  alias_order INT NOT NULL DEFAULT 0,
-  PRIMARY KEY (version_id, theme, alias),
+  PRIMARY KEY (version_id, theme),
   KEY idx_version (version_id),
   KEY idx_version_parent (version_id, parent)
 ) ENGINE=InnoDB;
-
--- 已有库升级（仅需执行一次）：
--- ALTER TABLE theme_alias
---   ADD COLUMN parent VARCHAR(64) NULL DEFAULT NULL AFTER theme,
---   ADD KEY idx_version_parent (version_id, parent);
 
 CREATE TABLE IF NOT EXISTS stock_mapping (
   version_id CHAR(8) NOT NULL,
@@ -42,17 +38,11 @@ CREATE TABLE IF NOT EXISTS stock_mapping (
 CREATE TABLE IF NOT EXISTS root_theme_alias (
   theme VARCHAR(64) NOT NULL,
   parent VARCHAR(64) NULL DEFAULT NULL,
-  alias VARCHAR(64) NOT NULL,
+  aliases JSON NOT NULL,
   theme_order INT NOT NULL DEFAULT 0,
-  alias_order INT NOT NULL DEFAULT 0,
-  PRIMARY KEY (theme, alias),
+  PRIMARY KEY (theme),
   KEY idx_parent (parent)
 ) ENGINE=InnoDB;
-
--- 已有库升级（仅需执行一次）：
--- ALTER TABLE root_theme_alias
---   ADD COLUMN parent VARCHAR(64) NULL DEFAULT NULL AFTER theme,
---   ADD KEY idx_parent (parent);
 
 -- Display toggles. A missing row means enabled.
 CREATE TABLE IF NOT EXISTS theme_flag (

@@ -304,40 +304,43 @@ function StrongTags({
 function ChildChips({
   row,
   data,
+  childView,
   onChildView,
 }: {
   row: RankingRow;
   data: RankingPayload;
+  childView: string | null;
   onChildView: (theme: string | null) => void;
 }) {
-  const all = data.children || {};
-  const theme = row['题材'] || '';
-  const isChild = row['子板块'] === true;
-  const parent = isChild ? row['父题材'] || '' : theme;
-  const list = all[parent] || [];
-  if (!list.length) return null;
-  return (
-    <div className="child-chips">
-      {isChild && (
+  if (row['子板块'] === true) {
+    const parent = row['父题材'] || '';
+    return (
+      <div className="child-chips">
         <button
           className="child-chip child-chip--back"
           type="button"
           data-child-back={parent}
-          title="返回父板块"
+          title="收起子板块"
           onClick={() => onChildView(null)}
         >
           ‹ {parent}
         </button>
-      )}
+      </div>
+    );
+  }
+  const all = data.children || {};
+  const theme = row['题材'] || '';
+  const list = all[theme] || [];
+  if (!list.length) return null;
+  return (
+    <div className="child-chips">
       {list.map((name) => (
         <button
           key={name}
-          className={
-            isChild && name === theme ? 'child-chip is-active' : 'child-chip'
-          }
+          className={name === childView ? 'child-chip is-active' : 'child-chip'}
           type="button"
           data-child-theme={name}
-          onClick={() => onChildView(name)}
+          onClick={() => onChildView(name === childView ? null : name)}
         >
           {name}
         </button>
@@ -350,6 +353,7 @@ function ThemeRow({
   row,
   data,
   marks,
+  childView,
   onOpenStock,
   onAdjustRole,
   onChildView,
@@ -357,6 +361,7 @@ function ThemeRow({
   row: RankingRow;
   data: RankingPayload;
   marks: StockMarksIndex;
+  childView: string | null;
   onOpenStock: StockOpenHandler;
   onAdjustRole?: (theme: string) => void;
   onChildView: (theme: string | null) => void;
@@ -393,7 +398,7 @@ function ThemeRow({
                 热度 {formatNumber(row['合计热度'])} · 连板和 {formatNumber(row['连板高度和'])}
               </span>
             )}
-            <ChildChips row={row} data={data} onChildView={onChildView} />
+            <ChildChips row={row} data={data} childView={childView} onChildView={onChildView} />
           </div>
         </div>
         <div className="metrics">
@@ -565,21 +570,36 @@ export default function RankingTab({
   const childRanking = data.child_ranking || {};
   const childrenMap = data.children || {};
   const rows: RankingRow[] = [];
+  let expandedParent = '';
+  let expandedChildCount = 0;
   data.ranking.forEach((row) => {
-    if (childView) {
-      const siblings = childrenMap[row['题材'] || ''] || [];
-      if (siblings.includes(childView) && childRanking[childView]) {
-        rows.push(childRanking[childView]);
-        return;
-      }
-    }
     rows.push(row);
+    if (!childView) return;
+    const parent = row['题材'] || '';
+    const siblings = childrenMap[parent] || [];
+    if (!siblings.includes(childView)) return;
+    expandedParent = parent;
+    const ordered = siblings
+      .filter((name) => childRanking[name])
+      .sort((a, b) => {
+        const diff =
+          Number(childRanking[b]['涨停数'] || 0) - Number(childRanking[a]['涨停数'] || 0);
+        return diff !== 0
+          ? diff
+          : Number(childRanking[b]['评分'] || 0) - Number(childRanking[a]['评分'] || 0);
+      });
+    expandedChildCount = ordered.length;
+    ordered.forEach((name) => rows.push(childRanking[name]));
   });
+  if (childView && childRanking[childView] && !expandedParent) {
+    rows.push(childRanking[childView]);
+  }
 
   const childRow = childView ? childRanking[childView] : null;
-  const viewNote = childRow
-    ? `正在查看子板块「${childView}」（父板块 ${childRow['父题材'] || ''}），子板块不参与排名；点击左侧「‹ 父板块」返回。`
-    : '';
+  const viewNote =
+    childRow && expandedParent
+      ? `已展开「${expandedParent}」的全部子板块（子板块不参与排名）；再次点击高亮的子板块或「‹ 父板块」收起。`
+      : '';
 
   return (
     <>
@@ -592,6 +612,7 @@ export default function RankingTab({
               row={row}
               data={data}
               marks={marks}
+              childView={childView}
               onOpenStock={onOpenStock}
               onAdjustRole={onAdjustRole}
               onChildView={onChildView}
@@ -605,7 +626,10 @@ export default function RankingTab({
           红色徽标代表 5 板及以上；历史龙头取前 3 个交易日龙头，近三日涨停表现统计前 3
           个交易日涨停股（剔除今日已涨停）的今日涨跌；“其他”栏展示跟涨股，未归入指定题材的涨停股汇总在“其它”行；炸板列统计批次生成时点仍未封住的个股（不是涨停股的炸板次数），不计入评分，无数据时显示“—”。
         </span>
-        <span className="foot-count">共 {data.ranking.length} 行</span>
+        <span className="foot-count">
+          共 {data.ranking.length} 行
+          {expandedChildCount ? `（含 ${expandedChildCount} 个子板块）` : ''}
+        </span>
       </div>
     </>
   );

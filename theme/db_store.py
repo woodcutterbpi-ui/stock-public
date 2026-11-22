@@ -143,19 +143,16 @@ def _json_list(value) -> list:
 def _alias_map(cur, version: str) -> dict:
     if version == "root":
         cur.execute(
-            "SELECT theme, alias FROM root_theme_alias "
-            "ORDER BY theme_order, alias_order, alias"
+            "SELECT theme, aliases FROM root_theme_alias "
+            "ORDER BY theme_order, theme"
         )
     else:
         cur.execute(
-            "SELECT theme, alias FROM theme_alias WHERE version_id = %s "
-            "ORDER BY theme_order, alias_order, alias",
+            "SELECT theme, aliases FROM theme_alias WHERE version_id = %s "
+            "ORDER BY theme_order, theme",
             (version,),
         )
-    aliases = {}
-    for row in cur.fetchall():
-        aliases.setdefault(row["theme"], []).append(row["alias"])
-    return aliases
+    return {row["theme"]: _json_list(row["aliases"]) for row in cur.fetchall()}
 
 
 def _parent_map_cur(cur, version: str) -> dict:
@@ -171,7 +168,6 @@ def _parent_map_cur(cur, version: str) -> dict:
             "WHERE version_id = %s AND parent IS NOT NULL ORDER BY theme_order, theme",
             (version,),
         )
-    # One row per alias; repeated (theme, parent) pairs collapse in the dict.
     return {row["theme"]: row["parent"] for row in cur.fetchall()}
 
 
@@ -274,23 +270,19 @@ def add_theme(cur, version: str, theme: str, aliases: list, enabled: bool = True
     values = list(dict.fromkeys(alias for alias in aliases if alias))
     if not values:
         values = [theme]
-    rows = [
-        (theme, parent, alias, theme_order, alias_order)
-        for alias_order, alias in enumerate(values)
-    ]
+    payload = json.dumps(values, ensure_ascii=False)
     if version == "root":
-        cur.executemany(
-            "INSERT INTO root_theme_alias "
-            "(theme, parent, alias, theme_order, alias_order) "
-            "VALUES (%s, %s, %s, %s, %s)",
-            rows,
+        cur.execute(
+            "INSERT INTO root_theme_alias (theme, parent, aliases, theme_order) "
+            "VALUES (%s, %s, %s, %s)",
+            (theme, parent, payload, theme_order),
         )
     else:
-        cur.executemany(
+        cur.execute(
             "INSERT INTO theme_alias "
-            "(version_id, theme, parent, alias, theme_order, alias_order) "
-            "VALUES (%s, %s, %s, %s, %s, %s)",
-            [(version, *row) for row in rows],
+            "(version_id, theme, parent, aliases, theme_order) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (version, theme, parent, payload, theme_order),
         )
     _upsert_flag(cur, version, theme, enabled)
 
@@ -396,57 +388,41 @@ def delete_theme(cur, version: str, theme: str) -> bool:
     return True
 
 
-def _theme_alias_rows(cur, version: str, theme: str) -> list:
+def _theme_alias_row(cur, version: str, theme: str) -> dict | None:
     if version == "root":
         cur.execute(
-            "SELECT alias, parent, theme_order FROM root_theme_alias WHERE theme = %s "
-            "ORDER BY alias_order, alias",
+            "SELECT aliases, parent, theme_order FROM root_theme_alias WHERE theme = %s",
             (theme,),
         )
     else:
         cur.execute(
-            "SELECT alias, parent, theme_order FROM theme_alias "
-            "WHERE version_id = %s AND theme = %s ORDER BY alias_order, alias",
+            "SELECT aliases, parent, theme_order FROM theme_alias "
+            "WHERE version_id = %s AND theme = %s",
             (version, theme),
         )
-    return cur.fetchall()
+    return cur.fetchone()
 
 
 def replace_theme_aliases(cur, version: str, theme: str, aliases: list) -> bool:
-    """Replace one theme's alias rows; False when the theme is absent or unchanged."""
-    rows = _theme_alias_rows(cur, version, theme)
+    """Replace one theme's aliases; False when the theme is absent or unchanged."""
+    row = _theme_alias_row(cur, version, theme)
     values = list(dict.fromkeys(alias for alias in aliases if alias))
-    if not rows or not values:
+    if not row or not values:
         return False
-    if [row["alias"] for row in rows] == values:
+    if _json_list(row["aliases"]) == values:
         return False
 
-    theme_order = int(rows[0]["theme_order"])
-    parent = rows[0]["parent"]
+    payload = json.dumps(values, ensure_ascii=False)
     if version == "root":
-        cur.execute("DELETE FROM root_theme_alias WHERE theme = %s", (theme,))
-        cur.executemany(
-            "INSERT INTO root_theme_alias "
-            "(theme, parent, alias, theme_order, alias_order) "
-            "VALUES (%s, %s, %s, %s, %s)",
-            [
-                (theme, parent, alias, theme_order, alias_order)
-                for alias_order, alias in enumerate(values)
-            ],
+        cur.execute(
+            "UPDATE root_theme_alias SET aliases = %s WHERE theme = %s",
+            (payload, theme),
         )
     else:
         cur.execute(
-            "DELETE FROM theme_alias WHERE version_id = %s AND theme = %s",
-            (version, theme),
-        )
-        cur.executemany(
-            "INSERT INTO theme_alias "
-            "(version_id, theme, parent, alias, theme_order, alias_order) "
-            "VALUES (%s, %s, %s, %s, %s, %s)",
-            [
-                (version, theme, parent, alias, theme_order, alias_order)
-                for alias_order, alias in enumerate(values)
-            ],
+            "UPDATE theme_alias SET aliases = %s "
+            "WHERE version_id = %s AND theme = %s",
+            (payload, version, theme),
         )
     return True
 
@@ -607,25 +583,33 @@ def _mapping_rows(manual: dict, excludes: dict) -> list:
 def _insert_aliases(cur, version: str, aliases: dict,
                     parents: dict | None = None) -> None:
     parents = parents or {}
-    rows = [
-        (theme, parents.get(theme), alias, theme_order, alias_order)
-        for theme_order, (theme, values) in enumerate(aliases.items())
-        for alias_order, alias in enumerate(dict.fromkeys(values))
-    ]
+    rows = []
+    for theme_order, (theme, values) in enumerate(aliases.items()):
+        unique = list(dict.fromkeys(values))
+        if not unique:
+            continue  # an empty alias list means the theme does not exist
+        rows.append(
+            (
+                theme,
+                parents.get(theme),
+                json.dumps(unique, ensure_ascii=False),
+                theme_order,
+            )
+        )
     if version == "root":
         if rows:
             cur.executemany(
                 "INSERT INTO root_theme_alias "
-                "(theme, parent, alias, theme_order, alias_order) "
-                "VALUES (%s, %s, %s, %s, %s)",
+                "(theme, parent, aliases, theme_order) "
+                "VALUES (%s, %s, %s, %s)",
                 rows,
             )
     else:
         if rows:
             cur.executemany(
                 "INSERT INTO theme_alias "
-                "(version_id, theme, parent, alias, theme_order, alias_order) "
-                "VALUES (%s, %s, %s, %s, %s, %s)",
+                "(version_id, theme, parent, aliases, theme_order) "
+                "VALUES (%s, %s, %s, %s, %s)",
                 [(version, *row) for row in rows],
             )
 

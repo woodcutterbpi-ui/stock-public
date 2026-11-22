@@ -135,10 +135,11 @@ def import_root_config(conn: pymysql.Connection) -> dict:
     manual = st.load_manual()
     excludes = st.load_excludes()
     alias_rows = [
-        (theme, alias, theme_order, alias_order)
+        (theme, None, json.dumps(unique, ensure_ascii=False), theme_order)
         for theme_order, (theme, values) in enumerate(aliases.items())
-        for alias_order, alias in enumerate(dict.fromkeys(values))
+        if (unique := list(dict.fromkeys(values)))
     ]
+    alias_count = sum(len(dict.fromkeys(values)) for values in aliases.values())
     map_rows = [
         (
             key,
@@ -152,7 +153,7 @@ def import_root_config(conn: pymysql.Connection) -> dict:
         if alias_rows:
             cur.executemany(
                 "INSERT INTO root_theme_alias "
-                "(theme, alias, theme_order, alias_order) VALUES (%s, %s, %s, %s)",
+                "(theme, parent, aliases, theme_order) VALUES (%s, %s, %s, %s)",
                 alias_rows,
             )
         cur.execute("DELETE FROM root_stock_mapping")
@@ -162,7 +163,7 @@ def import_root_config(conn: pymysql.Connection) -> dict:
                 "VALUES (%s, %s, %s)",
                 map_rows,
             )
-    return {"aliases": len(alias_rows), "mappings": len(map_rows)}
+    return {"aliases": alias_count, "mappings": len(map_rows)}
 
 
 def import_config_versions(conn: pymysql.Connection) -> list:
@@ -171,10 +172,11 @@ def import_config_versions(conn: pymysql.Connection) -> list:
         version = directory.name
         aliases, manual, excludes = st.load_config_files(directory)
         alias_rows = [
-            (version, theme, alias, theme_order, alias_order)
+            (version, theme, None, json.dumps(unique, ensure_ascii=False), theme_order)
             for theme_order, (theme, values) in enumerate(aliases.items())
-            for alias_order, alias in enumerate(dict.fromkeys(values))
+            if (unique := list(dict.fromkeys(values)))
         ]
+        alias_count = sum(len(dict.fromkeys(values)) for values in aliases.values())
         map_rows = [
             (
                 version,
@@ -190,7 +192,7 @@ def import_config_versions(conn: pymysql.Connection) -> list:
             if alias_rows:
                 cur.executemany(
                     "INSERT INTO theme_alias "
-                    "(version_id, theme, alias, theme_order, alias_order) "
+                    "(version_id, theme, parent, aliases, theme_order) "
                     "VALUES (%s, %s, %s, %s, %s)",
                     alias_rows,
                 )
@@ -211,7 +213,7 @@ def import_config_versions(conn: pymysql.Connection) -> list:
         imported.append(
             {
                 "version": version,
-                "aliases": len(alias_rows),
+                "aliases": alias_count,
                 "mappings": len(map_rows),
             }
         )

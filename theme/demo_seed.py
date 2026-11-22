@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from datetime import datetime
 
 import db_store
@@ -29,13 +30,12 @@ def _seed_config() -> None:
         )
         cur.execute("DELETE FROM theme_alias WHERE version_id = %s", (DEMO_VERSION,))
         for theme_order, (theme, aliases) in enumerate(DEMO_THEMES.items()):
-            for alias_order, alias in enumerate(aliases):
-                cur.execute(
-                    "INSERT INTO theme_alias "
-                    "(version_id, theme, parent, alias, theme_order, alias_order) "
-                    "VALUES (%s, %s, NULL, %s, %s, %s)",
-                    (DEMO_VERSION, theme, alias, theme_order, alias_order),
-                )
+            cur.execute(
+                "INSERT INTO theme_alias "
+                "(version_id, theme, parent, aliases, theme_order) "
+                "VALUES (%s, %s, NULL, %s, %s)",
+                (DEMO_VERSION, theme, json.dumps(aliases, ensure_ascii=False), theme_order),
+            )
 
 
 def _stock(
