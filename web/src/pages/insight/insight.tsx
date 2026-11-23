@@ -9,6 +9,8 @@ import { fetchDisplayMode, fetchInsight } from '../../services/api'
 import { useDataSourceLimits } from '../../hooks/useDataSource'
 import type { InsightResponse } from '../../types/insight'
 
+const ICP = (process.env.TARO_APP_ICP || '').trim()
+
 function formatDate(value?: string | null): string {
   if (!value || !/^\d{8}$/.test(value)) return '—'
   return `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
@@ -150,6 +152,14 @@ export default function InsightPage() {
             <Text className='ins-foot'>
               数据日期 {formatDate(data.date)} · 配置版本 {data.config_version} · 接口 /api/insight
             </Text>
+            {ICP ? (
+              <Text
+                className='ins-foot ins-foot-icp'
+                onClick={() => window.open('https://beian.miit.gov.cn/', '_blank')}
+              >
+                {ICP}
+              </Text>
+            ) : null}
           </>
         )}
 

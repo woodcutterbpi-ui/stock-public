@@ -27,6 +27,7 @@ import type { ThemeConfigData, WriteResult } from './types';
 interface Props {
   apiBase: string;
   canEdit: boolean;
+  showOfficialSync: boolean;
   markRecompute: (dates: string[]) => void;
 }
 
@@ -43,7 +44,12 @@ interface MapRow {
   themes: string[];
 }
 
-export default function ConfigTab({ apiBase, canEdit, markRecompute }: Props) {
+export default function ConfigTab({
+  apiBase,
+  canEdit,
+  showOfficialSync,
+  markRecompute,
+}: Props) {
   const { message } = AntdApp.useApp();
   const [data, setData] = useState<ThemeConfigData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -486,35 +492,39 @@ export default function ConfigTab({ apiBase, canEdit, markRecompute }: Props) {
             >
               刷新配置
             </Button>
-            <Popconfirm
-              title="同步官方题材配置？"
-              description="将用官方最新配置覆盖本机根配置（别名、父子板块、启停、手工/排除映射），不修改任何日期版本。"
-              okText="同步"
-              cancelText="取消"
-              onConfirm={() => void syncOfficial()}
-            >
-              <Button
-                loading={syncing === 'sync'}
-                disabled={!canEdit || busy || Boolean(syncing)}
-              >
-                同步官方题材配置
-              </Button>
-            </Popconfirm>
-            <Popconfirm
-              title="应用到最新交易日？"
-              description="将用根配置完整覆盖最新交易日版本，历史版本保持不变；排名即时生效，洞察页需重新计算。"
-              okText="应用"
-              cancelText="取消"
-              onConfirm={() => void applyRoot()}
-            >
-              <Button
-                type={data?.root_differs ? 'primary' : 'default'}
-                loading={syncing === 'apply'}
-                disabled={!canEdit || busy || Boolean(syncing) || !data?.editable}
-              >
-                应用到最新交易日
-              </Button>
-            </Popconfirm>
+            {showOfficialSync && (
+              <>
+                <Popconfirm
+                  title="同步官方题材配置？"
+                  description="将用官方最新配置覆盖本机根配置（别名、父子板块、启停、手工/排除映射），不修改任何日期版本。"
+                  okText="同步"
+                  cancelText="取消"
+                  onConfirm={() => void syncOfficial()}
+                >
+                  <Button
+                    loading={syncing === 'sync'}
+                    disabled={!canEdit || busy || Boolean(syncing)}
+                  >
+                    同步官方题材配置
+                  </Button>
+                </Popconfirm>
+                <Popconfirm
+                  title="应用到最新交易日？"
+                  description="将用根配置完整覆盖最新交易日版本，历史版本保持不变；排名即时生效，洞察页需重新计算。"
+                  okText="应用"
+                  cancelText="取消"
+                  onConfirm={() => void applyRoot()}
+                >
+                  <Button
+                    type={data?.root_differs ? 'primary' : 'default'}
+                    loading={syncing === 'apply'}
+                    disabled={!canEdit || busy || Boolean(syncing) || !data?.editable}
+                  >
+                    应用到最新交易日
+                  </Button>
+                </Popconfirm>
+              </>
+            )}
           </Space>
         }
       />

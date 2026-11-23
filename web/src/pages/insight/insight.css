@@ -181,6 +181,16 @@
   letter-spacing: 0.3px;
 }
 
+.ins-foot-icp {
+  margin-top: 4px;
+  cursor: pointer;
+}
+
+.ins-foot-icp:hover {
+  color: #6b7789;
+  text-decoration: underline;
+}
+
 /* ---------- 宽屏 ---------- */
 
 @media (min-width: 960px) {

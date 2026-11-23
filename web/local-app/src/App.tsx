@@ -24,6 +24,9 @@ const OpsPage = (
     | undefined
 )?.default;
 
+// 私有部署即官方配置的来源，题材配置页不展示「同步官方配置」；只有 public 构建需要。
+const SHOW_OFFICIAL_SYNC = !OpsPage;
+
 const PENDING_STORAGE_KEY = 'local_theme_pending_recompute';
 
 type Route = 'limit' | 'config' | 'watchlist' | 'dashboard' | 'users' | 'datasource' | 'ops';
@@ -410,6 +413,7 @@ export default function App() {
                     <ConfigTab
                       apiBase={apiBase}
                       canEdit={isAdmin}
+                      showOfficialSync={SHOW_OFFICIAL_SYNC}
                       markRecompute={markRecompute}
                     />
                   ),

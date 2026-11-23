@@ -9,6 +9,8 @@ import CalendarCard from '../../calendar/CalendarCard'
 import BoardLadder from '../../insight/BoardLadder'
 import MarketCard from '../../insight/MarketCard'
 
+const ICP = (process.env.TARO_APP_ICP || '').trim()
+
 export default function Index() {
   const [modeError, setModeError] = useState('')
   const [calData, setCalData] = useState<CalendarResponse | null>(null)
@@ -149,6 +151,14 @@ export default function Index() {
 
         <View className='page-foot'>
           <Text>数据接口：/api/calendar · /api/insight · 建除十二神按月建推算</Text>
+          {ICP ? (
+            <Text
+              className='page-foot-icp'
+              onClick={() => window.open('https://beian.miit.gov.cn/', '_blank')}
+            >
+              {ICP}
+            </Text>
+          ) : null}
         </View>
       </View>
     </View>
