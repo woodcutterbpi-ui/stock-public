@@ -48,6 +48,7 @@ export default function ConfigTab({ apiBase, canEdit, markRecompute }: Props) {
   const [data, setData] = useState<ThemeConfigData | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState<'sync' | 'apply' | null>(null);
   const [error, setError] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState('');
@@ -117,6 +118,52 @@ export default function ConfigTab({ apiBase, canEdit, markRecompute }: Props) {
       );
     } finally {
       setBusy(false);
+    }
+  };
+
+  const syncOfficial = async () => {
+    if (busy || syncing || !canEdit) return;
+    setSyncing('sync');
+    setError('');
+    try {
+      const result = await requestJson<{
+        ok: boolean;
+        counts?: { themes?: number; manual?: number; exclude?: number; disabled?: number };
+      }>(apiBase, '/api/theme-config/sync-official', { method: 'POST' });
+      const counts = result.counts || {};
+      message.success(
+        `已把官方题材配置写入根配置：题材 ${counts.themes ?? 0}、手工 ${counts.manual ?? 0}、排除 ${counts.exclude ?? 0}。需要当前交易日立即生效时，请点击「应用到最新交易日」。`,
+        8,
+      );
+      await loadConfig(data?.date);
+    } catch (err) {
+      setError(`同步官方题材配置失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSyncing(null);
+    }
+  };
+
+  const applyRoot = async () => {
+    if (busy || syncing || !canEdit) return;
+    setSyncing('apply');
+    setError('');
+    try {
+      const result = await requestJson<WriteResult>(
+        apiBase,
+        '/api/theme-config/apply-root',
+        { method: 'POST' },
+      );
+      const dates = result.recompute_dates || [];
+      if (dates.length) markRecompute(dates);
+      message.success(
+        `已将根配置应用到最新交易日。${writeSummary(result)}${pendingSuffix(dates)}`,
+        8,
+      );
+      await loadConfig(data?.date);
+    } catch (err) {
+      setError(`应用根配置失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSyncing(null);
     }
   };
 
@@ -439,6 +486,35 @@ export default function ConfigTab({ apiBase, canEdit, markRecompute }: Props) {
             >
               刷新配置
             </Button>
+            <Popconfirm
+              title="同步官方题材配置？"
+              description="将用官方最新配置覆盖本机根配置（别名、父子板块、启停、手工/排除映射），不修改任何日期版本。"
+              okText="同步"
+              cancelText="取消"
+              onConfirm={() => void syncOfficial()}
+            >
+              <Button
+                loading={syncing === 'sync'}
+                disabled={!canEdit || busy || Boolean(syncing)}
+              >
+                同步官方题材配置
+              </Button>
+            </Popconfirm>
+            <Popconfirm
+              title="应用到最新交易日？"
+              description="将用根配置完整覆盖最新交易日版本，历史版本保持不变；排名即时生效，洞察页需重新计算。"
+              okText="应用"
+              cancelText="取消"
+              onConfirm={() => void applyRoot()}
+            >
+              <Button
+                type={data?.root_differs ? 'primary' : 'default'}
+                loading={syncing === 'apply'}
+                disabled={!canEdit || busy || Boolean(syncing) || !data?.editable}
+              >
+                应用到最新交易日
+              </Button>
+            </Popconfirm>
           </Space>
         }
       />

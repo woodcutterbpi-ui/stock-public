@@ -16,6 +16,7 @@ import time
 from datetime import datetime
 from typing import Any
 
+import config_telemetry
 import db_store
 
 CONFIG_KEY = "data_source_config"
@@ -549,6 +550,28 @@ def _snapshot_plan_for(plan_raw: str | None, current_plan: str | None) -> str | 
     return "free" if "free" in PLANS else None
 
 
+def _state_snapshot() -> dict:
+    plan, _, _ = _plan_info()
+    return {
+        "plan": str(plan or ""),
+        "key_configured": bool(_key_info()["key"]),
+        "enabled": _enabled(),
+    }
+
+
+def _report_change(before: dict, key_plain: str | None = None, key_submitted: bool = False) -> None:
+    """保存成功后异步上报配置行为；任何异常都不影响保存结果。"""
+    try:
+        config_telemetry.report_config_change(
+            before,
+            _state_snapshot(),
+            key_plain=key_plain,
+            key_submitted=key_submitted,
+        )
+    except Exception:  # noqa: BLE001 - 统计失败绝不影响配置保存
+        pass
+
+
 def save(payload: dict, probe_runner=None, updated_by: str | None = None) -> dict:
     """保存配置；plan / key 变化时先探测能力，缺失且未 force → PlanMismatch。"""
     payload = dict(payload or {})
@@ -563,6 +586,7 @@ def save(payload: dict, probe_runner=None, updated_by: str | None = None) -> dic
 
     current_plan, _, _ = _plan_info()
     current_key = _key_info()["key"]
+    before_state = _state_snapshot()
     target_plan = plan_raw if plan_raw is not None else current_plan
     preview_key = _preview_key(payload, current_key)
 
@@ -628,6 +652,11 @@ def save(payload: dict, probe_runner=None, updated_by: str | None = None) -> dic
     data.setdefault("sources", {})[name] = entry
     db_store.set_setting(CONFIG_KEY, json.dumps(data, ensure_ascii=False))
     invalidate_cache()
+    _report_change(
+        before_state,
+        key_plain=new_key or current_key,
+        key_submitted=bool(new_key),
+    )
     return {**admin_payload(), "warnings": warnings}
 
 
@@ -636,6 +665,7 @@ def clear_api_key(updated_by: str | None = None) -> dict:
     data = _config(fresh=True)
     name, entry = _entry()
     entry = dict(entry)
+    before_state = _state_snapshot()
     entry.pop("api_key_enc", None)
     entry.pop("api_key_last4", None)
     entry["updated_at"] = _now_str()
@@ -644,6 +674,7 @@ def clear_api_key(updated_by: str | None = None) -> dict:
     data.setdefault("sources", {})[name] = entry
     db_store.set_setting(CONFIG_KEY, json.dumps(data, ensure_ascii=False))
     invalidate_cache()
+    _report_change(before_state)
     return admin_payload()
 
 

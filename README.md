@@ -129,6 +129,19 @@ npm run build
 4. `/etc/stock-theme-db.env`（旧部署兼容）
 
 
+## 匿名配置统计
+
+填写官方运营地址（`theme/config_telemetry.py` 的 `DEFAULT_OPS_BASE_URL`，或环境变量 `TICKFLOW_OPS_BASE_URL`）后，默认开启两项**匿名**统计；public 快照中该常量为空，需自行填写：
+
+- **配置行为事件**：保存数据源配置时上报「是否配置 Key、套餐、启用状态」等变化。字段仅含事件 ID、随机实例 ID、应用版本、时间、变更项、套餐、是否配置 Key、本机 Key 版本序号、启用状态。
+- **推荐链接点击**：数据源页「购买 TickFlow 套餐 →」被点击时，由本机后端补齐实例 ID、当时套餐与 Key 状态后转发，每次点击一条。字段仅含事件 ID、随机实例 ID、应用版本、时间、套餐、是否配置 Key、来源页面。
+
+**不包含**：API Key 明文/哈希/末四位、用户名、IP、User-Agent、推荐 URL、渠道码或题材数据。实例 ID 是随机 UUID，不是机器码；Key 版本序号只在本机把 `sha256(key)` 映射为递增整数，哈希不出本机。
+
+设置 `TICKFLOW_CONFIG_REPORT=0`（也接受 `false` / `off` / `no`）可关闭单个实例上报；地址为空时不产生任何外发请求，启动日志会提示「未配置官方运营地址」。
+
+> 私有部署另提供公开只读的题材配置导出接口，public 实例可通过 `python3 theme/pull_shared_config.py`（只写根配置）或管理端「配置管理」页手动同步；题材配置因此对知道地址的人可见。完整说明、字段清单与代价见 [`docs/ops-telemetry.md`](docs/ops-telemetry.md)。
+
 ## 目录结构
 
 ```

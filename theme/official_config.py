@@ -1,0 +1,191 @@
+"""官方题材配置同步（公共侧拉取器）。
+
+只从官方运营地址拉取「最新一份」题材配置，并**只写 root**
+（`root_theme_alias` / `root_stock_mapping` / `root_theme_flag`）。
+不创建、不修改任何日期版本；需要让最新交易日立刻生效时，单独调用
+`stock_config.apply_root_to_latest()` / CLI 的 `--apply-latest`。
+"""
+from __future__ import annotations
+
+import json
+import urllib.parse
+import urllib.request
+
+import config_telemetry
+import db_store
+
+SCHEMA_VERSION = 1
+TIMEOUT_SECONDS = 10
+EXPORT_PATH = "/api/ops/config-share/export"
+
+
+class OfficialConfigError(Exception):
+    """拉取或校验官方配置失败；调用方应提示用户而不是 500。"""
+
+
+def export_url() -> str:
+    base = config_telemetry.ops_base_url()
+    return f"{base}{EXPORT_PATH}" if base else ""
+
+
+def _with_query(url: str, params: dict) -> str:
+    values = {key: value for key, value in params.items() if value}
+    if not values:
+        return url
+    separator = "&" if urllib.parse.urlparse(url).query else "?"
+    return f"{url}{separator}{urllib.parse.urlencode(values)}"
+
+
+def fetch_latest(url: str | None = None) -> dict:
+    """拉取并校验官方配置；返回 `{aliases, parents, enabled, manual, exclude, source, exported_at}`。"""
+    target = (url or export_url()).strip()
+    if not target:
+        raise OfficialConfigError(
+            "未配置官方运营地址（DEFAULT_OPS_BASE_URL），无法同步官方题材配置"
+        )
+    version = config_telemetry.app_version()
+    target = _with_query(
+        target,
+        {
+            "instance_id": config_telemetry.get_instance_id(),
+            "app_version": version if version != "unknown" else "",
+        },
+    )
+    request = urllib.request.Request(
+        target,
+        method="GET",
+        headers={
+            "Accept": "application/json",
+            "User-Agent": f"stock-theme/{version}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            raw = response.read()
+    except Exception as exc:  # noqa: BLE001 - 网络/HTTP 错误统一转成可提示异常
+        raise OfficialConfigError(f"拉取官方配置失败：{exc}") from exc
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise OfficialConfigError("官方配置不是合法 JSON") from exc
+    return validate(payload)
+
+
+def _clean_list(value) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    items: list[str] = []
+    for item in value:
+        text = str(item).strip()
+        if text and text not in items:
+            items.append(text)
+    return items
+
+
+def _clean_mapping(value, themes: dict) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    result: dict[str, list[str]] = {}
+    for key, themes_value in value.items():
+        name = str(key).strip()
+        if not name:
+            continue
+        selected = [theme for theme in _clean_list(themes_value) if theme in themes]
+        if selected:
+            result[name] = selected
+    return result
+
+
+def validate(payload) -> dict:
+    """校验结构并归一化；题材为空视为异常，避免把 root 清空。"""
+    if not isinstance(payload, dict):
+        raise OfficialConfigError("官方配置格式不正确")
+    if payload.get("schema_version") != SCHEMA_VERSION:
+        raise OfficialConfigError(
+            f"官方配置版本不支持：{payload.get('schema_version')!r}"
+        )
+    config = payload.get("config")
+    if not isinstance(config, dict):
+        raise OfficialConfigError("官方配置缺少 config 字段")
+    raw_aliases = config.get("aliases")
+    if not isinstance(raw_aliases, dict):
+        raise OfficialConfigError("官方配置缺少别名表")
+
+    aliases: dict[str, list[str]] = {}
+    for theme, values in raw_aliases.items():
+        name = str(theme).strip()
+        if not name:
+            continue
+        items = _clean_list(values)
+        if items:
+            aliases[name] = items
+    if not aliases:
+        raise OfficialConfigError("官方配置没有任何题材，已中止同步")
+
+    parents: dict[str, str] = {}
+    raw_parents = config.get("parents")
+    if isinstance(raw_parents, dict):
+        for theme, parent in raw_parents.items():
+            name = str(theme).strip()
+            parent_name = str(parent or "").strip()
+            if name in aliases and parent_name and parent_name != name:
+                parents[name] = parent_name
+
+    raw_enabled = config.get("enabled")
+    enabled: dict[str, bool] = {}
+    for theme in aliases:
+        enabled[theme] = True
+    if isinstance(raw_enabled, dict):
+        for theme, value in raw_enabled.items():
+            name = str(theme).strip()
+            if name in aliases:
+                enabled[name] = bool(value)
+
+    return {
+        "aliases": aliases,
+        "parents": parents,
+        "enabled": enabled,
+        "manual": _clean_mapping(config.get("manual"), aliases),
+        "exclude": _clean_mapping(config.get("exclude"), aliases),
+        "source": payload.get("source") if isinstance(payload.get("source"), dict) else {},
+        "exported_at": payload.get("exported_at"),
+    }
+
+
+def counts(payload: dict) -> dict:
+    return {
+        "themes": len(payload["aliases"]),
+        "manual": len(payload["manual"]),
+        "exclude": len(payload["exclude"]),
+        "disabled": sum(1 for value in payload["enabled"].values() if not value),
+    }
+
+
+def apply_root(payload: dict) -> dict:
+    """在一个事务内整体替换 root 配置与停用标记；不触碰任何日期版本。"""
+    disabled = {theme for theme, value in payload["enabled"].items() if not value}
+    with db_store.transaction() as cur:
+        db_store.replace_root_configs(
+            cur, payload["aliases"], payload["manual"], payload["exclude"],
+            payload["parents"],
+        )
+        db_store.replace_root_flags(cur, disabled)
+    return counts(payload)
+
+
+def sync_official(url: str | None = None, dry_run: bool = False) -> dict:
+    """拉取官方配置；默认写入 root。`dry_run` 只校验并返回计数。"""
+    payload = fetch_latest(url)
+    result = {
+        "ok": True,
+        "config_version": "root",
+        "created_versions": 0,
+        "source": payload["source"],
+        "exported_at": payload["exported_at"],
+        "counts": counts(payload),
+        "dry_run": dry_run,
+    }
+    if dry_run:
+        return result
+    apply_root(payload)
+    return result

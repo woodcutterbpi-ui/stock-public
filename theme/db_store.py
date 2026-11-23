@@ -228,6 +228,43 @@ def copy_version_flags(cur, source: str, target: str) -> None:
         )
 
 
+def replace_version_flags(cur, source: str, target: str) -> None:
+    """用源版本的停用行整体替换目标版本 flags；缺行即启用，避免残留旧停用题材。"""
+    if source == "root":
+        cur.execute("SELECT theme FROM root_theme_flag WHERE enabled = 0")
+    else:
+        cur.execute(
+            "SELECT theme FROM theme_flag WHERE version_id = %s AND enabled = 0",
+            (source,),
+        )
+    themes = [row["theme"] for row in cur.fetchall()]
+    if target == "root":
+        cur.execute("DELETE FROM root_theme_flag")
+        if themes:
+            cur.executemany(
+                "INSERT INTO root_theme_flag (theme, enabled) VALUES (%s, 0)",
+                [(theme,) for theme in themes],
+            )
+    else:
+        cur.execute("DELETE FROM theme_flag WHERE version_id = %s", (target,))
+        if themes:
+            cur.executemany(
+                "INSERT INTO theme_flag (version_id, theme, enabled) "
+                "VALUES (%s, %s, 0)",
+                [(target, theme) for theme in themes],
+            )
+
+
+def replace_root_flags(cur, disabled) -> None:
+    """整体重写 root 停用行；缺行即启用。"""
+    cur.execute("DELETE FROM root_theme_flag")
+    rows = [(str(theme),) for theme in disabled if str(theme or "").strip()]
+    if rows:
+        cur.executemany(
+            "INSERT INTO root_theme_flag (theme, enabled) VALUES (%s, 0)", rows
+        )
+
+
 def _upsert_flag(cur, version: str, theme: str, enabled: bool) -> None:
     if version == "root":
         cur.execute(

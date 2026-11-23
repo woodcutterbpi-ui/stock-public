@@ -3,6 +3,8 @@
 import os
 import re
 import secrets
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from statistics import median
@@ -22,6 +24,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import data_source
+import config_telemetry
 import data_source_config
 import db_store
 import insight
@@ -30,6 +33,7 @@ import intraday_chart
 import ladder
 import live_quotes
 import maintenance
+import official_config
 import quote_source
 import stock_config
 import stock_daily
@@ -70,6 +74,14 @@ def _start_live_quotes() -> None:
         live_quotes.start()
     except Exception as exc:  # noqa: BLE001
         print(f"WARN 价格层启动失败：{exc}")
+
+
+@app.on_event("startup")
+def _announce_telemetry() -> None:
+    try:
+        config_telemetry.announce()
+    except Exception as exc:  # noqa: BLE001 - 统计说明不应阻断启动
+        print(f"WARN 统计说明打印失败：{exc}")
 
 
 @app.get("/api/data-source")
@@ -155,9 +167,12 @@ def require_refresh_auth(
 
 
 def _client_ip(request: Request) -> str:
+    # nginx 把真实对端追加到 X-Forwarded-For 末尾，取最后一跳避免客户端伪造首项绕过限流。
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded:
-        return forwarded.split(",", 1)[0].strip()
+        hops = [part.strip() for part in forwarded.split(",") if part.strip()]
+        if hops:
+            return hops[-1]
     return request.client.host if request.client else "unknown"
 
 
@@ -291,6 +306,50 @@ def delete_data_source_key(_admin: dict = Depends(require_admin)):
     return data_source_config.clear_api_key(updated_by=str(_admin.get("username") or ""))
 
 
+class ReferralClickRequest(BaseModel):
+    source: str | None = None
+
+
+_REFERRAL_SOURCES = {"datasource_page"}
+_REFERRAL_LIMIT = 30
+_REFERRAL_WINDOW = 60.0
+_referral_lock = threading.Lock()
+_referral_hits: dict[str, list[float]] = {}
+
+
+def _referral_allowed(ip: str) -> bool:
+    now = time.monotonic()
+    with _referral_lock:
+        hits = [
+            ts for ts in _referral_hits.get(ip, []) if now - ts < _REFERRAL_WINDOW
+        ]
+        allowed = len(hits) < _REFERRAL_LIMIT
+        if allowed:
+            hits.append(now)
+        if hits:
+            _referral_hits[ip] = hits
+        else:
+            _referral_hits.pop(ip, None)
+        if len(_referral_hits) > 4096:
+            for key in list(_referral_hits)[:1024]:
+                _referral_hits.pop(key, None)
+    return allowed
+
+
+@app.post("/api/data-source/referral-click")
+def track_referral_click(payload: ReferralClickRequest, request: Request):
+    """本机公开端点：补齐实例身份后异步转发到私有运营端。超限仍返回 204。"""
+    source = (payload.source or "datasource_page").strip() or "datasource_page"
+    if source not in _REFERRAL_SOURCES:
+        source = "datasource_page"
+    if _referral_allowed(_client_ip(request)):
+        try:
+            config_telemetry.report_referral_click(source=source)
+        except Exception:  # noqa: BLE001 - 点击统计失败不影响跳转
+            pass
+    return Response(status_code=204)
+
+
 class UserCreateRequest(BaseModel):
     username: str
     password: str
@@ -421,6 +480,26 @@ def get_theme_config(
     ),
 ):
     return stock_config.theme_config_payload(date)
+
+
+@app.post("/api/theme-config/sync-official")
+def sync_official_theme_config(_admin: dict = Depends(require_admin)):
+    """拉取官方题材配置并写入 root；不创建/修改任何日期版本。"""
+    if not official_config.export_url():
+        raise HTTPException(
+            status_code=503,
+            detail="未配置官方运营地址，无法同步官方题材配置",
+        )
+    try:
+        return official_config.sync_official()
+    except official_config.OfficialConfigError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/theme-config/apply-root")
+def apply_root_theme_config(_admin: dict = Depends(require_admin)):
+    """把 root 完整覆盖到最新交易日版本；历史版本不变。"""
+    return stock_config.apply_root_to_latest()
 
 
 @app.put("/api/limit-up/stock")

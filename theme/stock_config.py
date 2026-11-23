@@ -1026,3 +1026,63 @@ def set_theme_parent(payload: dict) -> dict:
         "root_updated": root_updated,
         "recompute_dates": recompute_dates,
     }
+
+
+def apply_root_to_latest() -> dict:
+    """用 root 配置完整替换最新交易日版本；更早的历史版本保持不变。
+
+    root 自身不被修改，因此返回 `root_updated: false`。应用后排名即时生效，
+    洞察页仍需调用 `POST /api/recompute-themes`。
+    """
+    latest = _latest_date()
+    if not latest:
+        raise HTTPException(status_code=404, detail="数据库中还没有交易日数据")
+
+    created_snapshot = None
+    updated_snapshots = []
+    with _write_lock:
+        try:
+            with db_store.transaction() as cur:
+                aliases, manual, excludes = db_store.read_version_configs_cur(
+                    cur, "root"
+                )
+                if not aliases:
+                    raise HTTPException(
+                        status_code=400, detail="根配置没有任何题材，无法应用到交易日"
+                    )
+                parents = db_store.read_version_parents_cur(cur, "root")
+                resolved = db_store.resolve_version_cur(cur, latest)
+                if resolved == latest:
+                    cur.execute(
+                        "SELECT note FROM config_version WHERE version_id = %s",
+                        (latest,),
+                    )
+                    row = cur.fetchone()
+                    note = (row or {}).get("note") or ""
+                    updated_snapshots.append(latest)
+                else:
+                    note = _write_note("apply root")
+                    created_snapshot = latest
+                db_store.replace_version_configs(
+                    cur, latest, aliases, manual, excludes,
+                    note=note, parents=parents,
+                )
+                db_store.replace_version_flags(cur, "root", latest)
+        except HTTPException:
+            raise
+        except db_store.ConfigError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - 事务已回滚，统一映射
+            raise HTTPException(
+                status_code=500, detail=f"应用根配置失败：{exc}"
+            ) from exc
+
+    return {
+        "ok": True,
+        "date": latest,
+        "config_version": latest,
+        "created_snapshot": created_snapshot,
+        "updated_snapshots": updated_snapshots,
+        "root_updated": False,
+        "recompute_dates": [latest],
+    }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ComponentType } from 'react';
 import { App as AntdApp, Button, Card, Tabs, Tag, Typography } from 'antd';
 import {
   requestJson,
@@ -15,9 +16,17 @@ import WatchlistPage from './WatchlistPage';
 import UserPage from './UserPage';
 import DataSourcePage from './DataSourcePage';
 
+// 私有运营页只在私有目录存在时挂载；public 仓库剔除 src/private 后 glob 为空。
+const privatePages = import.meta.glob('./private/OpsPage.tsx', { eager: true });
+const OpsPage = (
+  privatePages['./private/OpsPage.tsx'] as
+    | { default?: ComponentType<{ apiBase: string }> }
+    | undefined
+)?.default;
+
 const PENDING_STORAGE_KEY = 'local_theme_pending_recompute';
 
-type Route = 'limit' | 'config' | 'watchlist' | 'dashboard' | 'users' | 'datasource';
+type Route = 'limit' | 'config' | 'watchlist' | 'dashboard' | 'users' | 'datasource' | 'ops';
 
 const NAV_SECTIONS: Array<{
   label: string;
@@ -43,6 +52,9 @@ const NAV_SECTIONS: Array<{
       { route: 'limit', href: '#limit', label: '配置管理' },
       { route: 'datasource', href: '#datasource', label: '数据源配置', adminOnly: true },
       { route: 'users', href: '#users', label: '用户管理', adminOnly: true },
+      ...(OpsPage
+        ? [{ route: 'ops' as Route, href: '#ops', label: '运维统计', adminOnly: true }]
+        : []),
     ],
   },
 ];
@@ -184,6 +196,7 @@ function initialRoute(): Route {
   if (head === 'limit') return 'limit';
   if (head === 'users') return 'users';
   if (head === 'datasource') return 'datasource';
+  if (head === 'ops' && OpsPage) return 'ops';
   return 'dashboard';
 }
 
@@ -217,6 +230,17 @@ export default function App() {
 
   useEffect(() => {
     if (userLoading || route !== 'datasource' || isAdmin) return;
+    try {
+      history.replaceState(null, '', '#dashboard');
+    } catch {
+      /* ignore */
+    }
+    setRoute('dashboard');
+  }, [isAdmin, route, userLoading]);
+
+  useEffect(() => {
+    if (userLoading || route !== 'ops') return;
+    if (isAdmin && OpsPage) return;
     try {
       history.replaceState(null, '', '#dashboard');
     } catch {
@@ -312,6 +336,8 @@ export default function App() {
           <WatchlistPage apiBase={apiBase} canEdit={isAdmin} />
         ) : route === 'datasource' && isAdmin ? (
           <DataSourcePage apiBase={apiBase} canEdit={isAdmin} />
+        ) : route === 'ops' && isAdmin && OpsPage ? (
+          <OpsPage apiBase={apiBase} />
         ) : (
           <>
             <header className="admin-hero">

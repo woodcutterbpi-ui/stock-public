@@ -441,6 +441,12 @@ export default function DataSourcePage({ apiBase, canEdit }: Props) {
               href={config?.referral_url || 'https://tickflow.org'}
               target="_blank"
               rel="noreferrer"
+              onClick={() => {
+                requestJson(apiBase, '/api/data-source/referral-click', {
+                  method: 'POST',
+                  body: JSON.stringify({ source: 'datasource_page' }),
+                }).catch(() => undefined);
+              }}
             >
               购买 TickFlow 套餐 →
             </Typography.Link>
