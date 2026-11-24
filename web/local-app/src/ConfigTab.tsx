@@ -56,7 +56,13 @@ interface PullTokenStatus {
 
 interface SyncResult {
   ok: boolean;
-  counts?: { themes?: number; manual?: number; exclude?: number; disabled?: number };
+  counts?: {
+    themes?: number;
+    manual?: number;
+    exclude?: number;
+    disabled?: number;
+    excluded_concepts?: number | null;
+  };
   applied_date?: string | null;
   recompute_dates?: string[];
 }
@@ -66,6 +72,7 @@ interface ClearOfficialResult {
   root_cleared: boolean;
   deleted_version: string | null;
   token_cleared: boolean;
+  excluded_reset?: boolean;
   recompute_dates: string[];
 }
 
@@ -177,7 +184,9 @@ export default function ConfigTab({
       ? `并应用到最新交易日 ${formatDate(result.applied_date)}`
       : '（暂无交易日数据，尚未生成日期副本）';
     message.success(
-      `已把官方题材配置写入根配置${applied}：题材 ${counts.themes ?? 0}、手工 ${counts.manual ?? 0}、排除 ${counts.exclude ?? 0}。`,
+      `已把官方题材配置写入根配置${applied}：题材 ${counts.themes ?? 0}、手工 ${counts.manual ?? 0}、排除 ${counts.exclude ?? 0}` +
+        (counts.excluded_concepts != null ? `、别名排除 ${counts.excluded_concepts}` : '') +
+        '。',
       8,
     );
     await loadConfig(result.applied_date || data?.date);
@@ -288,6 +297,7 @@ export default function ConfigTab({
             ? `，并删除最新交易日 ${formatDate(result.deleted_version)} 的配置副本`
             : '') +
           (result.token_cleared ? '，本机拉取令牌已删除' : '') +
+          (result.excluded_reset ? '，别名排除已恢复默认' : '') +
           `。排名实时生效（无更早快照时个股归入「其它」），洞察页已按当前生效配置入队重算（若未自动刷新，可手动点「重新计算」）。`,
         8,
       );
@@ -934,7 +944,7 @@ export default function ConfigTab({
           type="warning"
           showIcon
           message="该操作不可自动撤销"
-          description="将删除根配置（题材 / 别名 / 手工映射 / 排除 / 停用）以及同步时生成的最新交易日配置副本；更早的历史版本保持不变，该日期会回退到上一个本地快照（没有则为空）。需重新同步官方配置恢复。"
+          description="将删除根配置（题材 / 别名 / 手工映射 / 排除 / 停用）、别名排除关键词（恢复默认 次新股 / ST股）以及同步时生成的最新交易日配置副本；更早的历史版本保持不变，该日期会回退到上一个本地快照（没有则为空）。需重新同步官方配置恢复。"
           style={{ marginBottom: 12 }}
         />
         <Checkbox checked={clearToken} onChange={(event) => setClearToken(event.target.checked)}>

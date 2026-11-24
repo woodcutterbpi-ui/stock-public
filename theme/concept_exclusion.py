@@ -85,7 +85,7 @@ def is_excluded(concept: str) -> bool:
     return any(token.upper() in upper for token in load_keywords())
 
 
-def _clean(values) -> list[str]:
+def clean(values) -> list[str]:
     if not isinstance(values, (list, tuple)):
         raise ValueError("keywords 必须是数组")
     result: list[str] = []
@@ -109,12 +109,21 @@ def _clean(values) -> list[str]:
 
 
 def set_keywords(values) -> dict:
-    keywords = _clean(values)
+    keywords = clean(values)
     with _LOCK:
         db_store.set_setting(KEY, json.dumps(keywords, ensure_ascii=False))
         _CACHE["keywords"] = tuple(keywords)
         _CACHE["expires"] = time.monotonic() + CACHE_TTL
     return {"keywords": keywords, "updated_at": _updated_at()}
+
+
+def reset_keywords() -> dict:
+    """删除配置，恢复默认关键词（次新股 / ST股）。"""
+    with _LOCK:
+        db_store.delete_setting(KEY)
+        _CACHE["keywords"] = None
+        _CACHE["expires"] = 0.0
+    return status()
 
 
 def status() -> dict:

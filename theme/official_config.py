@@ -14,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import concept_exclusion
 import config_telemetry
 import db_store
 import pull_token_store
@@ -267,23 +268,34 @@ def validate(payload) -> dict:
             if name in aliases:
                 enabled[name] = bool(value)
 
+    raw_excluded = config.get("excluded_concepts")
+    excluded_concepts = None
+    if raw_excluded is not None:
+        try:
+            excluded_concepts = concept_exclusion.clean(raw_excluded)
+        except ValueError as exc:
+            raise OfficialConfigError(f"官方配置的别名排除不合法：{exc}") from exc
+
     return {
         "aliases": aliases,
         "parents": parents,
         "enabled": enabled,
         "manual": _clean_mapping(config.get("manual"), aliases),
         "exclude": _clean_mapping(config.get("exclude"), aliases),
+        "excluded_concepts": excluded_concepts,
         "source": payload.get("source") if isinstance(payload.get("source"), dict) else {},
         "exported_at": payload.get("exported_at"),
     }
 
 
 def counts(payload: dict) -> dict:
+    excluded = payload.get("excluded_concepts")
     return {
         "themes": len(payload["aliases"]),
         "manual": len(payload["manual"]),
         "exclude": len(payload["exclude"]),
         "disabled": sum(1 for value in payload["enabled"].values() if not value),
+        "excluded_concepts": len(excluded) if excluded is not None else None,
     }
 
 
@@ -291,7 +303,8 @@ def apply_root(payload: dict, apply_latest: bool = False) -> dict:
     """在一个事务内整体替换 root 配置与停用标记。
 
     `apply_latest=True` 时把 root 同时复制为最新交易日的日期版本（更早的历史版本
-    不变），返回体附 `applied_date`（无交易日数据时为 `None`）。
+    不变），返回体附 `applied_date`（无交易日数据时为 `None`）。官方配置携带
+    `excluded_concepts` 时同步写入本机别名排除（缺失则保持本机设置不变）。
     """
     disabled = {theme for theme, value in payload["enabled"].items() if not value}
     applied_date = None
@@ -311,6 +324,8 @@ def apply_root(payload: dict, apply_latest: bool = False) -> dict:
                 )
                 db_store.replace_version_flags(cur, "root", latest)
                 applied_date = latest
+    if payload.get("excluded_concepts") is not None:
+        concept_exclusion.set_keywords(payload["excluded_concepts"])
     result = counts(payload)
     result["applied_date"] = applied_date
     return result
@@ -360,11 +375,13 @@ def clear_official_config(clear_token: bool = False) -> dict:
     if clear_token:
         pull_token_store.clear()
         token_cleared = True
+    concept_exclusion.reset_keywords()
     return {
         "ok": True,
         "root_cleared": True,
         "deleted_version": deleted_version,
         "token_cleared": token_cleared,
+        "excluded_reset": True,
         # 空配置也允许重算（见 maintenance），前端据此把洞察页入队重算
         "recompute_dates": [latest] if latest else [],
     }
