@@ -79,7 +79,7 @@ export default function ConfigTab({
   const [data, setData] = useState<ThemeConfigData | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [syncing, setSyncing] = useState<'sync' | 'apply' | 'clear' | null>(null);
+  const [syncing, setSyncing] = useState<'sync' | 'clear' | null>(null);
   const [error, setError] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState('');
@@ -260,30 +260,6 @@ export default function ConfigTab({
       setPullError(
         `申请或同步失败：${err instanceof Error ? err.message : String(err)}`,
       );
-    } finally {
-      setSyncing(null);
-    }
-  };
-
-  const applyRoot = async () => {
-    if (busy || syncing || !canEdit) return;
-    setSyncing('apply');
-    setError('');
-    try {
-      const result = await requestJson<WriteResult>(
-        apiBase,
-        '/api/theme-config/apply-root',
-        { method: 'POST' },
-      );
-      const dates = result.recompute_dates || [];
-      if (dates.length) markRecompute(dates);
-      message.success(
-        `已将根配置应用到最新交易日。${writeSummary(result)}${pendingSuffix(dates)}`,
-        8,
-      );
-      await loadConfig(data?.date);
-    } catch (err) {
-      setError(`应用根配置失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setSyncing(null);
     }
@@ -651,21 +627,6 @@ export default function ConfigTab({
                 >
                   同步官方题材配置
                 </Button>
-                <Popconfirm
-                  title="应用到最新交易日？"
-                  description="将用根配置完整覆盖最新交易日版本，历史版本保持不变；排名即时生效，洞察页需重新计算。"
-                  okText="应用"
-                  cancelText="取消"
-                  onConfirm={() => void applyRoot()}
-                >
-                  <Button
-                    type={data?.root_differs ? 'primary' : 'default'}
-                    loading={syncing === 'apply'}
-                    disabled={!canEdit || busy || Boolean(syncing) || !data?.editable}
-                  >
-                    应用到最新交易日
-                  </Button>
-                </Popconfirm>
                 <Button
                   danger
                   loading={syncing === 'clear'}
