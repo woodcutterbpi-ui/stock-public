@@ -59,14 +59,16 @@ docker compose up -d --build
 docker compose exec api python users.py create-user --username admin --admin
 ```
 
-打开 `http://127.0.0.1:8080`（H5）和 `http://127.0.0.1:8080/local-app/`（管理端）。首次启动数据库是空的；题材配置以 MySQL 为准，请先在管理端「配置管理」添加题材/别名，或设置 `DEMO_MODE=1` 使用示例配置，然后再触发一次数据刷新：
+打开 `http://127.0.0.1:8080`（H5）和 `http://127.0.0.1:8080/local-app/`（管理端）。首次启动数据库是空的；题材配置以 MySQL 为准，请先在管理端「配置管理」添加题材/别名，或设置 `DEMO_MODE=1` 使用示例配置，然后再触发一次数据刷新。空库首次刷新必须显式传 `date`：
 
 ```bash
-curl -X POST "http://127.0.0.1:8000/api/refresh-data" \
+curl -X POST "http://127.0.0.1:8000/api/refresh-data?date=YYYYMMDD" \
   -H "X-Service-Token: <你的 SERVICE_TOKEN>"
-curl "http://127.0.0.1:8000/api/refresh-data"   # 查看进度
+curl -H "X-Service-Token: <你的 SERVICE_TOKEN>" \
+  "http://127.0.0.1:8000/api/refresh-data"   # 查看进度
 ```
 
+> `docker-compose.yml` 默认包含 `scheduler` 容器，交易时段会按套餐间隔自动刷新，无需手动触发。
 > 首次刷新会访问 akshare/东财，耗时取决于网络；非交易日可能没有当日数据。
 > 需要实时行情 / 分时 / 自选微缩图时，在管理端「数据源配置」页选择 TickFlow 套餐并填写 API Key，保存后采集节奏与前台轮询会自动按套餐调整。
 > 没有网络或只想看界面：在 `.env` 设置 `DEMO_MODE=1`，刷新接口会写入虚构的示例数据（不代表任何真实标的）。

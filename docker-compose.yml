@@ -41,12 +41,47 @@ services:
       API_SSL: "0"
       SERVICE_TOKEN: ${SERVICE_TOKEN:-}
       DEMO_MODE: ${DEMO_MODE:-0}
+      # 以下变量来自 .env；Compose 不会自动把 .env 注入容器，必须显式透传。
+      DATA_SOURCE_SECRET_KEY: ${DATA_SOURCE_SECRET_KEY:-}
+      TICKFLOW_PLAN: ${TICKFLOW_PLAN:-}
+      TICKFLOW_REFERRAL_URL: ${TICKFLOW_REFERRAL_URL:-https://tickflow.org}
+      TICKFLOW_PROMO_CODE: ${TICKFLOW_PROMO_CODE:-}
+      TICKFLOW_OPS_BASE_URL: ${TICKFLOW_OPS_BASE_URL:-}
+      TICKFLOW_CONFIG_REPORT: ${TICKFLOW_CONFIG_REPORT:-}
     depends_on:
       mysql:
         condition: service_healthy
     ports:
       # 仅绑定本机回环：对外统一经 web(nginx) 的 /api 反代，8000 不直接暴露公网。
       - "127.0.0.1:8000:8000"
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: theme/Dockerfile
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      STOCK_DB_HOST: mysql
+      STOCK_DB_PORT: "3306"
+      STOCK_DB_NAME: ${STOCK_DB_NAME:-stock_theme}
+      STOCK_DB_USER: ${STOCK_DB_USER:-stock}
+      STOCK_DB_PASSWORD: ${STOCK_DB_PASSWORD:-change-me}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+      DEMO_MODE: ${DEMO_MODE:-0}
+      DATA_SOURCE_SECRET_KEY: ${DATA_SOURCE_SECRET_KEY:-}
+      TICKFLOW_PLAN: ${TICKFLOW_PLAN:-}
+      TICKFLOW_REFERRAL_URL: ${TICKFLOW_REFERRAL_URL:-https://tickflow.org}
+      TICKFLOW_PROMO_CODE: ${TICKFLOW_PROMO_CODE:-}
+      TICKFLOW_OPS_BASE_URL: ${TICKFLOW_OPS_BASE_URL:-}
+      TICKFLOW_CONFIG_REPORT: ${TICKFLOW_CONFIG_REPORT:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    # 该镜像自带针对 API 的 HEALTHCHECK；scheduler 不启动 uvicorn，需禁用。
+    healthcheck:
+      disable: true
+    command: ["python", "scheduled_refresh.py", "--loop", "--api-base", "http://api:8000"]
 
   web:
     build:

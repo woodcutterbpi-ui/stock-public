@@ -706,7 +706,7 @@ def start_refresh_data(
 
 
 @app.get("/api/refresh-data")
-def get_refresh_data_status(_user: dict = Depends(current_user)):
+def get_refresh_data_status(_auth: None = Depends(require_refresh_auth)):
     return maintenance.refresh_status()
 
 

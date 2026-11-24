@@ -112,10 +112,12 @@ def request_json(method, url, token=None, body=None, timeout=REQUEST_TIMEOUT):
         raise RetryableError(f"接口请求失败：{exc}") from exc
 
 
-def poll_job(api_base, job_id):
+def poll_job(api_base, job_id, token=None):
     deadline = time.monotonic() + JOB_TIMEOUT
     while time.monotonic() < deadline:
-        payload = request_json("GET", f"{api_base}/api/refresh-data")
+        payload = request_json(
+            "GET", f"{api_base}/api/refresh-data", token=token
+        )
         job = payload.get("job") or {}
         status = job.get("status")
         if job.get("id") != job_id:
@@ -152,7 +154,7 @@ def refresh_once(api_base, date, token, scheduled=False):
     if not job_id:
         raise RetryableError("接口未返回任务 id")
 
-    final = poll_job(api_base, job_id)
+    final = poll_job(api_base, job_id, token)
     if final.get("date") != date:
         raise RetryableError(f"任务日期不符（{final.get('date')}）")
 

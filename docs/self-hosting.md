@@ -187,11 +187,9 @@ sudo systemctl enable --now theme-refresh.service
 > 回退到定时器：`systemctl disable --now theme-refresh.service && systemctl enable --now theme-refresh.timer`，
 > 并把 service 改回 `Type=oneshot`（文件中已保留注释说明）。
 
-Docker 部署可以：
-
-- 用宿主机 cron 调用 `curl -X POST .../api/refresh-data?scheduled=1`；
-- 或新增一个 scheduler 容器运行 `scheduled_refresh.py --loop`；
-- 或手动/外部调度触发。
+Docker 部署默认已包含 `scheduler` 服务（`scheduled_refresh.py --loop --api-base http://api:8000`），随
+`docker compose up -d` 启动，交易时段按套餐间隔自动刷新；也可以改用宿主机 cron 调用
+`curl -X POST .../api/refresh-data?scheduled=1`，或手动/外部调度触发。
 
 `maintenance.start_refresh` 还有第二道防线：`scheduled=1` 时若距上一次实际启动未到
 `batch_interval_seconds`（记录在 `app_setting.data_source_last_scheduled_at`），直接返回
