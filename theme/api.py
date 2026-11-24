@@ -469,6 +469,7 @@ def get_limit_up(
     date: str | None = Query(
         None, description="交易日，格式 YYYYMMDD 或 latest；默认最新已生成日期"
     ),
+    _user: dict = Depends(current_user),
 ):
     return stock_config.limit_up_payload(date)
 
@@ -478,8 +479,37 @@ def get_theme_config(
     date: str | None = Query(
         None, description="生效日期，格式 YYYYMMDD 或 latest；默认最新已生成日期"
     ),
+    _user: dict = Depends(current_user),
 ):
     return stock_config.theme_config_payload(date)
+
+
+class PullTokenRequest(BaseModel):
+    phone: str = ""
+
+
+@app.get("/api/theme-config/pull-token")
+def get_pull_token_status(_admin: dict = Depends(require_admin)):
+    """本机拉取令牌来源（env / stored / none）；不返回令牌全文。"""
+    return official_config.token_status()
+
+
+@app.post("/api/theme-config/pull-token")
+def request_pull_token(
+    payload: PullTokenRequest, _admin: dict = Depends(require_admin)
+):
+    """向官方申请拉取令牌并保存在本机；响应只含脱敏状态。"""
+    if not official_config.token_endpoint_url():
+        raise HTTPException(
+            status_code=503,
+            detail="未配置官方运营地址，无法申请拉取令牌",
+        )
+    try:
+        return official_config.apply_token(payload.phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except official_config.OfficialConfigError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/api/theme-config/sync-official")
@@ -515,6 +545,7 @@ def get_stock_themes(
     code: str | None = Query(None, description="6 位股票代码"),
     name: str | None = Query(None, description="股票名称（无代码时使用）"),
     date: str | None = Query(None, description="交易日，默认最新"),
+    _user: dict = Depends(current_user),
 ):
     return stock_config.stock_theme_payload(code, name, date)
 
@@ -576,7 +607,7 @@ def update_theme_parent(
 
 
 @app.get("/api/watchlist")
-def get_watchlist():
+def get_watchlist(_user: dict = Depends(current_user)):
     return watchlist.watchlist_payload()
 
 
@@ -587,6 +618,7 @@ def get_watchlist_quotes(
     ),
     period: str = Query("5m", description="分时周期：1m/5m/15m/30m/60m"),
     count: int = Query(60, ge=10, le=300, description="最近 K 线数量"),
+    _user: dict = Depends(current_user),
 ):
     code_list = None
     if codes is not None:
@@ -674,7 +706,7 @@ def start_refresh_data(
 
 
 @app.get("/api/refresh-data")
-def get_refresh_data_status():
+def get_refresh_data_status(_user: dict = Depends(current_user)):
     return maintenance.refresh_status()
 
 
@@ -700,6 +732,7 @@ def get_ladder(
     date: str | None = Query(
         None, description="交易日 YYYYMMDD 或 latest；默认最新已生成日期"
     ),
+    _user: dict = Depends(current_user),
 ):
     try:
         return ladder.build_ladder(date)
@@ -718,7 +751,7 @@ class StockMarkRequest(BaseModel):
 
 
 @app.get("/api/stock-marks")
-def get_stock_marks():
+def get_stock_marks(_user: dict = Depends(current_user)):
     return JSONResponse(
         content=stock_marks.load_marks(), headers={"Cache-Control": "no-store"}
     )
@@ -761,6 +794,7 @@ def get_theme_strength(
     date: str | None = Query(
         None, description="交易日 YYYYMMDD 或 latest；默认最新有数据的日期"
     ),
+    _user: dict = Depends(current_user),
 ):
     try:
         return intraday.strength_payload(date)
@@ -792,6 +826,7 @@ def get_theme_strength_history(
 @app.get("/api/stock-symbol")
 def get_stock_symbol(
     name: str = Query(..., description="股票名称或 6 位代码"),
+    _user: dict = Depends(current_user),
 ):
     name = name.strip()
     if not name:
@@ -814,6 +849,7 @@ def get_intraday_minute(
     date: str | None = Query(
         None, description="历史交易日 YYYYMMDD；省略返回最新实时分时"
     ),
+    _user: dict = Depends(current_user),
 ):
     try:
         payload = intraday_chart.build_minute_payload(
@@ -831,6 +867,7 @@ def get_intraday_minute(
 @app.get("/api/stock-quote")
 def get_stock_quote(
     symbols: str = Query(..., description="逗号分隔的 6 位代码，最多 100 只"),
+    _user: dict = Depends(current_user),
 ):
     symbol_list = [item.strip() for item in symbols.split(",") if item.strip()]
     try:
@@ -847,6 +884,7 @@ def get_stock_quote(
 @app.get("/api/live-quotes")
 def get_live_quotes(
     codes: str = Query(..., description="逗号分隔的 6 位代码，最多 100 只"),
+    _user: dict = Depends(current_user),
 ):
     """直接读价格层进程内缓存，不触发上游请求；缓存未命中的代码不返回。"""
     code_list = [item.strip() for item in codes.split(",") if item.strip()]
@@ -869,6 +907,7 @@ def get_stock_daily(
     symbol: str = Query(..., description="6 位 A 股代码，可带 .SH/.SZ/.BJ"),
     count: int = Query(250, ge=30, le=500, description="最近日K数量"),
     chips: bool = Query(True, description="是否计算东财口径筹码分布"),
+    _user: dict = Depends(current_user),
 ):
     try:
         payload = stock_daily.build_daily_payload(symbol, count, chips)
@@ -884,6 +923,7 @@ def get_stock_daily(
 @app.get("/api/stock-f10")
 def get_stock_f10(
     symbol: str = Query(..., description="6 位 A 股代码，可带 .SH/.SZ/.BJ"),
+    _user: dict = Depends(current_user),
 ):
     try:
         payload = stock_f10.build_payload(symbol)
@@ -1332,6 +1372,7 @@ def get_theme_ranking(
         None, description="交易日，格式 YYYYMMDD；传 latest 使用最新已生成日期，默认当天"
     ),
     themes: str | None = Query(None, description="可选；不传时使用该日期生效配置版本的启用题材列表"),
+    _user: dict = Depends(current_user),
 ):
     if date and date.strip().lower() == "latest":
         target_date = latest_date()
@@ -1528,6 +1569,7 @@ def theme_role_state(target_date: str, theme: str) -> dict:
 def get_theme_roles(
     theme: str = Query(..., description="题材名称"),
     date: str | None = Query(None, description="交易日，默认最新"),
+    _user: dict = Depends(current_user),
 ):
     return theme_role_state(stock_config.resolve_date(date), theme)
 

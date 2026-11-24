@@ -285,8 +285,17 @@ def other_theme_entry(target: str, dates: list) -> dict | None:
 
 
 def board_ladder(target: str) -> dict:
-    """当日连板梯队：按连板数分组，附带涨停统计（N/M）。"""
-    return db_store.board_ladder(target)
+    """当日连板梯队：只返回分档计数，不输出个股明细。"""
+    data = db_store.board_ladder(target)
+    return {
+        "total": data.get("total", 0),
+        "max_board": data.get("max_board", 0),
+        "max_count": data.get("max_count", 0),
+        "levels": [
+            {"board": level.get("board", 0), "count": level.get("count", 0)}
+            for level in data.get("levels") or []
+        ],
+    }
 
 
 def build_calendar_safe(target: str) -> tuple:

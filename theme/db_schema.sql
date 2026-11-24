@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 -- stock_theme schema. No foreign keys: integrity is maintained by the
 -- application inside transactions (see db_import.py and future db_store.py).
 CREATE DATABASE IF NOT EXISTS stock_theme

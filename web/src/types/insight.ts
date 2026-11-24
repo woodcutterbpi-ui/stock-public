@@ -48,15 +48,9 @@ export interface ThemeMetric {
   其它?: boolean
 }
 
-export interface BoardStock {
-  name: string
-  stat: string
-}
-
 export interface BoardLevel {
   board: number
   count: number
-  stocks: BoardStock[]
 }
 
 export interface BoardLadderData {

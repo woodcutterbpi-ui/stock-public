@@ -8,15 +8,54 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import urllib.error
 import urllib.parse
 import urllib.request
 
 import config_telemetry
 import db_store
+import pull_token_store
 
 SCHEMA_VERSION = 1
 TIMEOUT_SECONDS = 10
 EXPORT_PATH = "/api/ops/config-share/export"
+TOKEN_PATH = "/api/ops/config-share/token"
+PULL_TOKEN_ENV = "OPS_CONFIG_PULL_TOKEN"
+PHONE_RE = re.compile(r"^1[3-9]\d{9}$")
+
+
+def _stored_entry() -> dict | None:
+    try:
+        return pull_token_store.load()
+    except Exception:  # noqa: BLE001 - 本机令牌读取失败按未配置处理
+        return None
+
+
+def pull_token(explicit: str | None = None) -> str:
+    """令牌优先级：显式入参 > 环境变量 > 本机已保存令牌。"""
+    for value in (explicit, os.getenv(PULL_TOKEN_ENV)):
+        text = str(value or "").strip()
+        if text:
+            return text
+    stored = _stored_entry()
+    return str((stored or {}).get("token") or "").strip()
+
+
+def token_status() -> dict:
+    if (os.getenv(PULL_TOKEN_ENV) or "").strip():
+        return {"configured": True, "source": "env"}
+    stored = _stored_entry()
+    if stored:
+        return {
+            "configured": True,
+            "source": "stored",
+            "phone_masked": stored.get("phone_masked", ""),
+            "created_at": stored.get("created_at", ""),
+            "applied_at": stored.get("applied_at", ""),
+        }
+    return {"configured": False, "source": "none"}
 
 
 class OfficialConfigError(Exception):
@@ -26,6 +65,79 @@ class OfficialConfigError(Exception):
 def export_url() -> str:
     base = config_telemetry.ops_base_url()
     return f"{base}{EXPORT_PATH}" if base else ""
+
+
+def token_endpoint_url() -> str:
+    base = config_telemetry.ops_base_url()
+    return f"{base}{TOKEN_PATH}" if base else ""
+
+
+def _http_detail(exc: urllib.error.HTTPError) -> str:
+    try:
+        payload = json.loads(exc.read().decode("utf-8"))
+    except Exception:  # noqa: BLE001 - 错误响应体不可读时忽略
+        return ""
+    if isinstance(payload, dict):
+        return str(payload.get("detail") or "").strip()
+    return ""
+
+
+def apply_token(phone) -> dict:
+    """向官方申请拉取令牌并保存在本机；只返回脱敏状态，不回传令牌全文。"""
+    target = token_endpoint_url()
+    if not target:
+        raise OfficialConfigError(
+            "未配置官方运营地址（DEFAULT_OPS_BASE_URL），无法申请拉取令牌"
+        )
+    cleaned = str(phone or "").strip()
+    if not PHONE_RE.fullmatch(cleaned):
+        raise ValueError("手机号格式不正确")
+    version = config_telemetry.app_version()
+    body = json.dumps(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "phone": cleaned,
+            "instance_id": config_telemetry.get_instance_id(),
+            "app_version": version if version != "unknown" else "",
+        }
+    ).encode("utf-8")
+    request = urllib.request.Request(
+        target,
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": f"stock-theme/{version}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        detail = _http_detail(exc)
+        if exc.code == 400:
+            raise OfficialConfigError(detail or "手机号格式不正确") from exc
+        if exc.code == 429:
+            raise OfficialConfigError(detail or "申请过于频繁，请稍后再试") from exc
+        if exc.code == 503:
+            raise OfficialConfigError(detail or "官方端暂不可用，请稍后再试") from exc
+        raise OfficialConfigError(f"申请拉取令牌失败：{exc}") from exc
+    except Exception as exc:  # noqa: BLE001 - 网络错误统一转成可提示异常
+        raise OfficialConfigError(f"申请拉取令牌失败：{exc}") from exc
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise OfficialConfigError("官方令牌响应不是合法 JSON") from exc
+    token = str(payload.get("token") or "").strip() if isinstance(payload, dict) else ""
+    if not token:
+        raise OfficialConfigError("官方令牌响应缺少令牌")
+    pull_token_store.save(
+        token,
+        phone_masked=str(payload.get("phone_masked") or ""),
+        created_at=str(payload.get("created_at") or ""),
+    )
+    return token_status()
 
 
 def _with_query(url: str, params: dict) -> str:
@@ -51,17 +163,31 @@ def fetch_latest(url: str | None = None) -> dict:
             "app_version": version if version != "unknown" else "",
         },
     )
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": f"stock-theme/{version}",
+    }
+    token = pull_token()
+    if token:
+        headers["X-Pull-Token"] = token
     request = urllib.request.Request(
         target,
         method="GET",
-        headers={
-            "Accept": "application/json",
-            "User-Agent": f"stock-theme/{version}",
-        },
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
             raw = response.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise OfficialConfigError(
+                "拉取官方配置失败：令牌缺失或错误，请配置 OPS_CONFIG_PULL_TOKEN（需与官方端一致）"
+            ) from exc
+        if exc.code == 503:
+            raise OfficialConfigError(
+                "拉取官方配置失败：官方端未配置拉取令牌（OPS_CONFIG_PULL_TOKEN）"
+            ) from exc
+        raise OfficialConfigError(f"拉取官方配置失败：{exc}") from exc
     except Exception as exc:  # noqa: BLE001 - 网络/HTTP 错误统一转成可提示异常
         raise OfficialConfigError(f"拉取官方配置失败：{exc}") from exc
     try:

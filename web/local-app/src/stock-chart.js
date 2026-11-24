@@ -68,12 +68,22 @@
     return '接口返回 HTTP ' + statusCode;
   }
 
+  function sessionHeaders() {
+    try {
+      var token = window.localStorage.getItem('local_theme_session_token');
+      return token ? { 'X-Session-Token': token } : {};
+    } catch (error) {
+      return {};
+    }
+  }
+
   function requestJson(path, options, timeoutMs, timeoutMessage) {
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, timeoutMs || 15000);
     var init = Object.assign({ method: 'GET' }, options || {});
     init.headers = Object.assign(
       { Accept: 'application/json' },
+      sessionHeaders(),
       (options && options.headers) || {}
     );
     init.signal = controller.signal;

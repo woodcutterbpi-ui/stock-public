@@ -71,6 +71,7 @@ curl "http://127.0.0.1:8000/api/refresh-data"   # 查看进度
 > 需要实时行情 / 分时 / 自选微缩图时，在管理端「数据源配置」页选择 TickFlow 套餐并填写 API Key，保存后采集节奏与前台轮询会自动按套餐调整。
 > 没有网络或只想看界面：在 `.env` 设置 `DEMO_MODE=1`，刷新接口会写入虚构的示例数据（不代表任何真实标的）。
 > H5 与管理端同域部署：管理端左侧抽屉的「数据观察」会跳转到 `/#/pages/insight/insight`；API 统一走 `/api`。
+> 公开面（匿名可访问）仅聚合接口：`/api/calendar`、`/api/display-mode`、`/api/insight`、`/api/data-source` 与 `/health`；`/api/insight` 不返回个股明细。个股名单、题材映射、实时/历史行情、自选与刷新状态等接口均需登录会话（`X-Session-Token`）。
 
 ## 本地开发
 
@@ -80,7 +81,7 @@ curl "http://127.0.0.1:8000/api/refresh-data"   # 查看进度
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r theme/requirements.txt
-mysql -u root -p < theme/db_schema.sql
+mysql --default-character-set=utf8mb4 -u root -p < theme/db_schema.sql
 cp .env.example .env                 # 配置 STOCK_DB_*
 cd theme
 python3 -m uvicorn api:app --host 0.0.0.0 --port 8000
@@ -140,7 +141,7 @@ npm run build
 
 设置 `TICKFLOW_CONFIG_REPORT=0`（也接受 `false` / `off` / `no`）可关闭单个实例上报；地址为空时不产生任何外发请求，启动日志会提示「未配置官方运营地址」。
 
-> 私有部署另提供公开只读的题材配置导出接口，public 实例可通过 `python3 theme/pull_shared_config.py`（只写根配置）或管理端「配置管理」页手动同步；题材配置因此对知道地址的人可见。完整说明、字段清单与代价见 [`docs/ops-telemetry.md`](docs/ops-telemetry.md)。
+> 私有部署另提供题材配置导出接口（请求头 `X-Pull-Token`）：public 实例可在管理端「配置管理 → 同步官方题材配置」弹窗按手机号在线申请令牌，官方即时签发并保存在本机，此后按钮与 `python3 theme/pull_shared_config.py`（只写根配置）自动复用；也可继续用 `OPS_CONFIG_PULL_TOKEN` 环境变量或 `--token` 覆盖。令牌缺失或错误返回 401。完整说明、字段清单与代价见 [`docs/ops-telemetry.md`](docs/ops-telemetry.md)。
 
 ## 目录结构
 

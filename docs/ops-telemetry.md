@@ -163,7 +163,7 @@
 
 ## 6. 公开端点与代价
 
-上报、点击与导出都是**无令牌公开端点**，以保证 public 用户零配置：
+配置上报与点击是**无令牌公开端点**，以保证 public 用户零配置；**官方配置导出需要拉取令牌**（`X-Pull-Token` 头），管理端管理员会话可直接拉取。令牌有两种来源：官方端环境变量 `OPS_CONFIG_PULL_TOKEN`（引导/兼容），或 public 实例在管理端「配置管理 → 同步官方题材配置」弹窗按手机号在线申请、官方即时签发并保存在本机（`app_setting.official_pull_token`，本机只存令牌与脱敏手机号）。两者均不命中时返回 401；公开申请端点 `POST /api/ops/config-share/token` 按 IP 10 次/分钟、手机号 5 次/分钟限流，每个手机号一个令牌（重复申请幂等返回同一个）。手机号只做格式校验，不发送验证码；官方管理端只展示脱敏手机号与令牌前 8 位。
 
 - 字段白名单与类型/长度校验；
 - 请求体上限 8 KB；
@@ -171,7 +171,7 @@
 - `event_id` 唯一 + `INSERT IGNORE` 幂等；
 - 服务端**不保存原始 IP**，只保存 `sha256(salt | ip)` 哈希。
 
-**代价**：题材配置事实上对知道导出地址的人可见；写入口存在被刷风险，只能缓解、不能完全杜绝。请勿在公开文档中填写私有运营域名，发布前通过独立公开域名配置。
+**代价**：写入口存在被刷风险，只能缓解、不能完全杜绝；导出接口已由令牌保护，令牌泄露后应在官方端清除后重新申请或轮换环境变量令牌。
 
 ## 7. 私有运营面板
 
@@ -190,8 +190,9 @@
 
 - `POST /api/ops/telemetry/tickflow-config`（公开）→ 204。
 - `POST /api/ops/telemetry/referral-click`（公开）→ 204。
-- `GET /api/ops/config-share/export`（公开只读）→ 最新一份配置；每次请求写 `config_pull_log`。
-- `GET /api/ops/dashboard?days=7`（管理员）→ `self`、`telemetry`、`referral`、`pulls`、`degraded`。
+- `POST /api/ops/config-share/token`（公开，`Cache-Control: no-store`）→ 按手机号签发拉取令牌；请求 `{schema_version:1, phone, instance_id?, app_version?}`，响应 `{token, phone_masked, created_at}`。手机号格式错误 400，超限 503。
+- `GET /api/ops/config-share/export`（拉取令牌或管理员会话）→ 最新一份配置；每次请求写 `config_pull_log`。
+- `GET /api/ops/dashboard?days=7`（管理员）→ `self`、`telemetry`、`referral`、`pulls`、`pull_tokens`、`degraded`。
 - `GET /api/ops/config-share/logs?limit=50`（管理员）→ 最近拉取日志。
 
 ### 7.3 页面
@@ -203,6 +204,7 @@
 - 实例表与配置事件时间线；
 - 推荐链接点击汇总与最近记录；
 - 官方配置导出地址、下载与拉取日志；
+- 拉取令牌申请记录（脱敏手机号、令牌前缀、申请时间、最近使用时间与实例）；
 - 30 秒自动刷新，`degraded` 时顶部告警。
 
 ## 8. public / private 隔离
@@ -221,6 +223,7 @@
 | `INSTANCE_ID` | 覆盖随机实例 ID |
 | `APP_VERSION` | 上报的应用版本，缺省 `unknown` |
 | `OPS_IP_SALT`（私有端） | 计算 IP 哈希的盐，缺省使用内置常量 |
+| `OPS_CONFIG_PULL_TOKEN` | 配置导出引导/兼容令牌；官方端与 public 实例可配置相同值。未配置时匿名拉取一律 401（不再 503），public 实例改用在线申请的本机令牌 |
 | `TICKFLOW_REFERRAL_URL` | 购买链接 |
 | `TICKFLOW_PROMO_CODE` | 渠道码（仅展示，不上报） |
 
@@ -239,7 +242,7 @@
    python3 theme/pull_shared_config.py            # 只写 root
    python3 theme/pull_shared_config.py --apply-latest
    ```
-   或在 `#config` 页依次点击「同步官方题材配置」「应用到最新交易日」。
+   或在 `#config` 页依次点击「同步官方题材配置」「应用到最新交易日」。首次同步时弹窗要求填写手机号，由 public 后端向官方申请令牌并保存在本机（`app_setting.official_pull_token`）；此后按钮与 CLI 自动复用该令牌，无需再配置环境变量。`--token` / `OPS_CONFIG_PULL_TOKEN` 仍可覆盖本机令牌。
 
 ### 10.2 验证清单
 
@@ -248,7 +251,9 @@
 - 连续保存同一 Key 两次：事件 2 条、实例计数 2、`key_version` 相同；换 Key 后版本 +1；重复投递同一 `event_id` 不重复入库。
 - 点击「购买 TickFlow 套餐 →」：本机返回 204，私有库新增一条点击；请求体无 URL/渠道码/用户名/IP。
 - 管理员拉取：`/api/ops/dashboard` 无会话 401、管理员 200；重命名表后 `degraded` 而非 500。
-- 导出：无令牌 GET 返回 200，只有一份 `config`，`config_pull_log` 记录实例、时间、条目数与 IP 哈希。
+- 申请令牌：合法手机号 POST 返回 200 且响应含 `token`，重复申请返回同一个令牌；非法格式 400；超频 429；官方端未开放或数量超限 503。
+- 导出：无令牌 401、错误令牌 401、环境变量令牌 200、已签发令牌 200；只有一份 `config`，`config_pull_log` 记录实例、时间、条目数与 IP 哈希。
+- 管理端：`GET /api/theme-config/pull-token` 在 none / env / stored 三种来源下返回正确 `source`；申请后本机保存令牌且响应只含掩码手机号，不回传令牌全文。
 - 应用根配置：最新交易日版本与 root 完全一致，更早版本不变；无交易日返回 404。
 - 前端：有私有目录与临时移走私有目录两种情况下 `npm run build` 均成功，后者无「运维统计」入口。
 

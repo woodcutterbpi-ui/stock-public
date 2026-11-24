@@ -109,7 +109,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r theme/requirements.txt
 
-mysql -u root -p < theme/db_schema.sql
+mysql --default-character-set=utf8mb4 -u root -p < theme/db_schema.sql
 cp .env.example .env               # 配置 STOCK_DB_*、SERVICE_TOKEN
 
 cd theme

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 import official_config
@@ -16,6 +17,10 @@ import stock_config
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="同步官方题材配置（只写 root）")
     parser.add_argument("--url", help="导出地址；默认取官方运营地址 + /api/ops/config-share/export")
+    parser.add_argument(
+        "--token",
+        help="拉取令牌；默认取环境变量 OPS_CONFIG_PULL_TOKEN",
+    )
     parser.add_argument("--dry-run", action="store_true", help="只拉取校验并打印计数，不写库")
     parser.add_argument(
         "--apply-latest",
@@ -23,6 +28,9 @@ def main(argv: list[str] | None = None) -> int:
         help="写入 root 后应用到最新交易日版本（排名即时生效）",
     )
     args = parser.parse_args(argv)
+
+    if args.token:
+        os.environ[official_config.PULL_TOKEN_ENV] = args.token
 
     try:
         result = official_config.sync_official(args.url, dry_run=args.dry_run)
