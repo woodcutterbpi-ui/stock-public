@@ -154,7 +154,7 @@ export default function Index() {
           {ICP ? (
             <Text
               className='page-foot-icp'
-              onClick={() => window.open('https://beian.miit.gov.cn/', '_blank')}
+              onClick={() => window.open('https://beian.mps.gov.cn/', '_blank')}
             >
               {ICP}
             </Text>

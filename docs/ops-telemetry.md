@@ -18,10 +18,10 @@
 | 官方配置同步 | 拉取器 + 管理端按钮 | 导出端 `/api/ops/config-share/export` |
 | 运营面板 | 无 | `GET /api/ops/dashboard`、`GET /api/ops/config-share/logs` |
 
-公共代码通过 `DEFAULT_OPS_BASE_URL` 指向运营域名。public 快照在同步时会将该常量重置为空，
-因此 public 用户需要自行填写才能启用上报与官方同步；私有部署自带地址，也可用
-`TICKFLOW_OPS_BASE_URL` 环境变量覆盖。为空时上报与官方同步都不生效，启动日志会提示
-“未配置官方运营地址”。
+公共代码通过 `DEFAULT_OPS_BASE_URL` 或 `theme/official_api.py` 的 `OFFICIAL_API_BASE`
+指向运营域名。public 快照同步时会把 `DEFAULT_OPS_BASE_URL` 重置为空并回退到
+`official_api.py`，因此 public 部署默认启用上报与官方同步；`TICKFLOW_OPS_BASE_URL`
+环境变量可覆盖。两者都为空时上报与官方同步都不生效，启动日志会提示“未配置官方运营地址”。
 
 ## 3. 匿名配置统计
 
@@ -217,7 +217,8 @@
 
 | 变量 | 说明 |
 |---|---|
-| `DEFAULT_OPS_BASE_URL`（代码常量） | 运营地址；public 快照同步时重置为空，为空时上报与同步不启用 |
+| `DEFAULT_OPS_BASE_URL`（代码常量） | 私有部署的运营地址；public 快照同步时重置为空 |
+| `OFFICIAL_API_BASE`（`theme/official_api.py`） | 官方 API 地址；public 快照默认回退到此地址 |
 | `TICKFLOW_OPS_BASE_URL`（环境变量） | 覆盖代码常量中的运营地址 |
 | `TICKFLOW_CONFIG_REPORT` | `0/false/off/no` 关闭单个实例上报 |
 | `INSTANCE_ID` | 覆盖随机实例 ID |
@@ -236,7 +237,7 @@
    sudo docker exec -i mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" stock_theme' < theme/private_ops/schema_private.sql
    ```
 2. systemd drop-in 把入口切到 `private_ops.app:app`，执行 `daemon-reload && restart`。
-3. 发布 public：`scripts/sync-public.sh` 会把 `DEFAULT_OPS_BASE_URL` 重置为空，确保私有运营域名不进入公开仓库；public 用户如需上报，自行填写该常量或设置 `TICKFLOW_OPS_BASE_URL`。
+3. 发布 public：`scripts/sync-public.sh` 会把 `DEFAULT_OPS_BASE_URL` 重置为空；public 部署回退到 `theme/official_api.py` 的官方 API 地址，默认启用上报与官方同步。
 4. public 实例同步官方配置：
    ```bash
    python3 theme/pull_shared_config.py            # 只写 root

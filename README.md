@@ -134,7 +134,7 @@ npm run build
 
 ## 匿名配置统计
 
-填写官方运营地址（`theme/config_telemetry.py` 的 `DEFAULT_OPS_BASE_URL`，或环境变量 `TICKFLOW_OPS_BASE_URL`）后，默认开启两项**匿名**统计；public 快照中该常量为空，需自行填写：
+官方 API 地址见 `theme/official_api.py`（私有部署也可由 `theme/config_telemetry.py` 的 `DEFAULT_OPS_BASE_URL` 或环境变量 `TICKFLOW_OPS_BASE_URL` 覆盖）。public 快照默认指向该官方地址，默认开启两项**匿名**统计；可用环境变量覆盖或关闭：
 
 - **配置行为事件**：保存数据源配置时上报「是否配置 Key、套餐、启用状态」等变化。字段仅含事件 ID、随机实例 ID、应用版本、时间、变更项、套餐、是否配置 Key、本机 Key 版本序号、启用状态。
 - **推荐链接点击**：数据源页「购买 TickFlow 套餐 →」被点击时，由本机后端补齐实例 ID、当时套餐与 Key 状态后转发，每次点击一条。字段仅含事件 ID、随机实例 ID、应用版本、时间、套餐、是否配置 Key、来源页面。

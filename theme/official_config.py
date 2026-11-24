@@ -87,7 +87,7 @@ def apply_token(phone) -> dict:
     target = token_endpoint_url()
     if not target:
         raise OfficialConfigError(
-            "未配置官方运营地址（DEFAULT_OPS_BASE_URL），无法申请拉取令牌"
+            "未配置官方运营地址（theme/official_api.py），无法申请拉取令牌"
         )
     cleaned = str(phone or "").strip()
     if not PHONE_RE.fullmatch(cleaned):
@@ -153,7 +153,7 @@ def fetch_latest(url: str | None = None) -> dict:
     target = (url or export_url()).strip()
     if not target:
         raise OfficialConfigError(
-            "未配置官方运营地址（DEFAULT_OPS_BASE_URL），无法同步官方题材配置"
+            "未配置官方运营地址（theme/official_api.py），无法同步官方题材配置"
         )
     version = config_telemetry.app_version()
     target = _with_query(

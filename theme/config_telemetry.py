@@ -15,6 +15,7 @@ import uuid
 from datetime import datetime
 
 import db_store
+import official_api
 
 DEFAULT_OPS_BASE_URL = ""
 
@@ -42,7 +43,15 @@ def app_version() -> str:
 
 
 def ops_base_url() -> str:
-    return (os.getenv("TICKFLOW_OPS_BASE_URL") or DEFAULT_OPS_BASE_URL).strip().rstrip("/")
+    """运营地址优先级：环境变量 > 代码常量 > 官方 API 配置文件。
+
+    public 快照同步时会把 ``DEFAULT_OPS_BASE_URL`` 置空，此时回退到
+    ``official_api.OFFICIAL_API_BASE``，让 public 部署默认指向官方 API。
+    """
+    explicit = (os.getenv("TICKFLOW_OPS_BASE_URL") or DEFAULT_OPS_BASE_URL).strip()
+    if explicit:
+        return explicit.rstrip("/")
+    return official_api.default_base()
 
 
 def reporting_enabled() -> bool:
@@ -61,7 +70,7 @@ def announce() -> None:
         _announced = True
     if not ops_base_url():
         print(
-            "提示 未配置官方运营地址（DEFAULT_OPS_BASE_URL），"
+            "提示 未配置官方运营地址（theme/official_api.py），"
             "匿名配置统计与官方题材同步均不启用"
         )
     elif reporting_enabled():
