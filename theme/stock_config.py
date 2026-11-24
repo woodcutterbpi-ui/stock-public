@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 import alias_discovery
+import concept_exclusion
 import db_store
 import stock_lookup
 
@@ -132,7 +133,11 @@ def _assigned_themes(
     code = str(stock["code"])
     name = stock["name"]
     st = _strongest_theme()
-    heat_map = {concept["name"]: concept["heat"] for concept in stock["concepts"]}
+    heat_map = {
+        concept["name"]: concept["heat"]
+        for concept in stock["concepts"]
+        if not concept_exclusion.is_excluded(concept["name"])
+    }
     excluded = set(st.themes_for(code, name, excludes))
     valid_manual = list(
         dict.fromkeys(
@@ -179,7 +184,11 @@ def _assigned_children(
     code = str(stock["code"])
     name = stock["name"]
     st = _strongest_theme()
-    heat_map = {concept["name"]: concept["heat"] for concept in stock["concepts"]}
+    heat_map = {
+        concept["name"]: concept["heat"]
+        for concept in stock["concepts"]
+        if not concept_exclusion.is_excluded(concept["name"])
+    }
     assigned = set(st.manual_themes_for(code, name, manual))
     excluded = set(st.themes_for(code, name, excludes))
     parents = set(parent_assigned)

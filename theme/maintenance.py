@@ -16,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 from fastapi import HTTPException
 
+import concept_exclusion
 import data_source_config
 import db_store
 import quote_source
@@ -181,7 +182,11 @@ def _match_rows(zt, keyword_map, stock_hits, role_map, display) -> list:
                     }
                 )
         else:
-            kw = keyword_map.get(row["代码"], [])
+            kw = [
+                (c, h)
+                for c, h in keyword_map.get(row["代码"], [])
+                if not concept_exclusion.is_excluded(c)
+            ]
             rows.append(
                 {
                     **info,
@@ -286,7 +291,11 @@ def _recompute(date: str) -> dict:
                 "连板高度和": sum(int(row["连板数"]) for row in other_stocks),
                 "最高板": max((int(row["连板数"]) for row in other_stocks), default=0),
                 "合计热度": sum(
-                    sum(heat for _, heat in keyword_map.get(row["代码"], []))
+                    sum(
+                        heat
+                        for concept, heat in keyword_map.get(row["代码"], [])
+                        if not concept_exclusion.is_excluded(concept)
+                    )
                     for row in other_stocks
                 ),
                 "评分": "—",

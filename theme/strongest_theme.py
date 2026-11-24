@@ -10,6 +10,7 @@ from pathlib import Path
 import akshare as ak
 import pandas as pd
 
+import concept_exclusion
 import db_store
 import quote_source
 
@@ -19,7 +20,6 @@ MAX_BOARD_CAP = 3  # 评分时最高板按 3 板封顶，避免单只高标主�
 W_HEIGHT = 1     # 连板高度和
 W_HEAT = 0.01    # 东财人气关键词热度
 THEME_HEAT_MIN_RATIO = 10  # 题材命中热度低于该股最大概念热度 1/N 时忽略该归属
-HEAT_CEILING_IGNORED = ("次新股", "ST股")  # 噪声概念，不参与单股热度上限（否则新股/ST标签会压掉题材归属）
 
 MID_MIN_CAP = 100e8   # 中军流通市值下限（严格大于百亿）
 MID_MAX_COUNT = 3     # 每个题材最多中军数量
@@ -120,9 +120,9 @@ def match_theme(concept: str, theme: str, aliases: dict) -> bool:
 
 
 def heat_ceiling(kw, enabled_aliases: dict, disabled_aliases: dict | None = None):
-    """该股的概念热度上限：噪声概念（次新股）不参与，避免压低题材归属。"""
+    """该股的概念热度上限：全局别名排除的概念不参与，避免压低题材归属。"""
     def ignored(concept: str) -> bool:
-        return any(token in concept for token in HEAT_CEILING_IGNORED)
+        return concept_exclusion.is_excluded(concept)
 
     def disabled_only(concept: str) -> bool:
         if any(match_theme(concept, theme, enabled_aliases) for theme in enabled_aliases):
@@ -652,7 +652,7 @@ def build_broken_theme_rows(broken_rows, keyword_map: dict, themes: list,
             rows.append({**entry, "题材": theme})
         if not hits:
             continue
-        kw = keyword_map.get(code, [])
+        kw = [(c, h) for c, h in keyword_map.get(code, []) if not concept_exclusion.is_excluded(c)]
         assigned = manual_themes_for(code, str(row.get("名称") or ""), manual)
         excluded_all = set(themes_for(code, str(row.get("名称") or ""), excludes))
         for child, parent in children.items():
@@ -676,7 +676,7 @@ def assign_themes(row, keyword_map: dict, themes: list, aliases: dict, manual: d
     children = children or {}
     code = str(row["代码"])
     name = row["名称"]
-    kw = keyword_map.get(code, [])
+    kw = [(c, h) for c, h in keyword_map.get(code, []) if not concept_exclusion.is_excluded(c)]
     heat_map = dict(kw)
     assigned = manual_themes_for(code, name, manual)
     valid_manual = []
@@ -775,7 +775,7 @@ def decompose_children(rows, keyword_map: dict, theme_members: dict, children: d
         }
         if not member_parents:
             continue
-        kw = keyword_map.get(code, [])
+        kw = [(c, h) for c, h in keyword_map.get(code, []) if not concept_exclusion.is_excluded(c)]
         heat_map = dict(kw)
         assigned = manual_themes_for(code, name, manual)
         excluded = set(themes_for(code, name, excludes))
@@ -1156,7 +1156,11 @@ def compute(date: str, themes: list, config_version: str | None = None) -> dict:
                     }
                 )
         else:
-            kw = keyword_map.get(row["代码"], [])
+            kw = [
+                (c, h)
+                for c, h in keyword_map.get(row["代码"], [])
+                if not concept_exclusion.is_excluded(c)
+            ]
             match_rows.append(
                 {
                     **info,
@@ -1176,7 +1180,12 @@ def compute(date: str, themes: list, config_version: str | None = None) -> dict:
     other_height = sum(int(row["连板数"]) for row in other_stocks)
     other_max = max((int(row["连板数"]) for row in other_stocks), default=0)
     other_heat = sum(
-        sum(h for _, h in keyword_map.get(row["代码"], [])) for row in other_stocks
+        sum(
+            h
+            for c, h in keyword_map.get(row["代码"], [])
+            if not concept_exclusion.is_excluded(c)
+        )
+        for row in other_stocks
     )
     other_names = "、".join(
         f"{row['名称']}({row['连板数']}板)"

@@ -10,6 +10,7 @@ import {
 } from './api';
 import { SessionUser, useSessionUser } from './hooks';
 import LimitTab from './LimitTab';
+import ConceptExcludeTab from './ConceptExcludeTab';
 import ConfigTab from './ConfigTab';
 import DashboardPage from './DashboardPage';
 import WatchlistPage from './WatchlistPage';
@@ -29,7 +30,15 @@ const SHOW_OFFICIAL_SYNC = !OpsPage;
 
 const PENDING_STORAGE_KEY = 'local_theme_pending_recompute';
 
-type Route = 'limit' | 'config' | 'watchlist' | 'dashboard' | 'users' | 'datasource' | 'ops';
+type Route =
+  | 'limit'
+  | 'config'
+  | 'exclude'
+  | 'watchlist'
+  | 'dashboard'
+  | 'users'
+  | 'datasource'
+  | 'ops';
 
 const NAV_SECTIONS: Array<{
   label: string;
@@ -136,7 +145,8 @@ function NavDrawer({
               {section.items.filter((item) => !item.adminOnly || isAdmin).map((item) => {
                 const active =
                   Boolean(item.route) &&
-                  (route === item.route || (item.route === 'limit' && route === 'config'));
+                  (route === item.route ||
+                    (item.route === 'limit' && (route === 'config' || route === 'exclude')));
                 return (
                   <a
                     key={item.href}
@@ -186,7 +196,7 @@ function savePending(dates: string[]) {
   }
 }
 
-type TabKey = 'limit' | 'config';
+type TabKey = 'limit' | 'config' | 'exclude';
 
 function initialRoute(): Route {
   const parts = (window.location.hash || '').replace('#', '').split('/');
@@ -196,6 +206,7 @@ function initialRoute(): Route {
     return 'dashboard';
   }
   if (head === 'config') return 'config';
+  if (head === 'exclude') return 'exclude';
   if (head === 'limit') return 'limit';
   if (head === 'users') return 'users';
   if (head === 'datasource') return 'datasource';
@@ -253,7 +264,8 @@ export default function App() {
   }, [isAdmin, route, userLoading]);
 
   const changeTab = (key: string) => {
-    const next: TabKey = key === 'config' ? 'config' : 'limit';
+    const next: TabKey =
+      key === 'config' ? 'config' : key === 'exclude' ? 'exclude' : 'limit';
     setRoute(next);
     try {
       history.replaceState(null, '', `#${next}`);
@@ -414,6 +426,17 @@ export default function App() {
                       apiBase={apiBase}
                       canEdit={isAdmin}
                       showOfficialSync={SHOW_OFFICIAL_SYNC}
+                      markRecompute={markRecompute}
+                    />
+                  ),
+                },
+                {
+                  key: 'exclude',
+                  label: '别名排除',
+                  children: (
+                    <ConceptExcludeTab
+                      apiBase={apiBase}
+                      canEdit={isAdmin}
                       markRecompute={markRecompute}
                     />
                   ),

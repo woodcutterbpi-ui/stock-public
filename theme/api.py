@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import data_source
+import concept_exclusion
 import config_telemetry
 import data_source_config
 import db_store
@@ -768,6 +769,32 @@ def update_stock_marks(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class ConceptExclusionsRequest(BaseModel):
+    keywords: list = []
+
+
+@app.get("/api/concept-exclusions")
+def get_concept_exclusions(_user: dict = Depends(current_user)):
+    return JSONResponse(
+        content=concept_exclusion.status(), headers={"Cache-Control": "no-store"}
+    )
+
+
+@app.put("/api/concept-exclusions")
+def update_concept_exclusions(
+    payload: ConceptExclusionsRequest,
+    _admin: dict = Depends(require_admin),
+):
+    try:
+        result = concept_exclusion.set_keywords(payload.keywords)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    latest = db_store.latest_trade_date()
+    result["ok"] = True
+    result["recompute_dates"] = [latest] if latest else []
+    return result
+
+
 @app.get("/api/insight")
 def get_insight(
     date: str | None = Query(
@@ -1094,6 +1121,8 @@ def member_from_row(row: dict, heat: int) -> dict:
 def _child_hits(row: dict, kw: list, heat_map: dict, hits: dict, children: dict,
                 child_aliases: dict, assigned: set, excluded: set) -> dict:
     """单只股票在已归入父板块前提下的子板块命中，返回 {子板块: 热度}。"""
+    kw = [(c, h) for c, h in kw if not concept_exclusion.is_excluded(c)]
+    heat_map = {c: h for c, h in heat_map.items() if not concept_exclusion.is_excluded(c)}
     result = {}
     for child, parent in children.items():
         if parent not in hits or child in excluded:
@@ -1126,7 +1155,7 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
     for row in stocks:
         code = str(row["代码"])
         name = row["名称"]
-        kw = keyword_map.get(code, [])
+        kw = [(c, h) for c, h in keyword_map.get(code, []) if not concept_exclusion.is_excluded(c)]
         heat_map = dict(kw)
         assigned = st.manual_themes_for(code, name, manual)
         valid_manual = list(
