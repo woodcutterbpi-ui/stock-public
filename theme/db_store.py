@@ -685,6 +685,16 @@ def replace_version_configs(
     )
 
 
+def delete_version(cur, version: str) -> None:
+    """整体删除一个日期版本（含别名/映射/停用标记）；不处理 root。"""
+    if version == "root":
+        return
+    cur.execute("DELETE FROM theme_alias WHERE version_id = %s", (version,))
+    cur.execute("DELETE FROM stock_mapping WHERE version_id = %s", (version,))
+    cur.execute("DELETE FROM theme_flag WHERE version_id = %s", (version,))
+    cur.execute("DELETE FROM config_version WHERE version_id = %s", (version,))
+
+
 def replace_root_configs(cur, aliases: dict, manual: dict, excludes: dict,
                          parents: dict | None = None) -> None:
     cur.execute("DELETE FROM root_theme_alias")

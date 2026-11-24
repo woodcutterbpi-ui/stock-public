@@ -220,9 +220,8 @@ def _recompute(date: str) -> dict:
         for child, parent in st.active_children(parents, raw_aliases, flags).items()
         if parent in aliases
     }
+    # 允许空配置：所有个股归入「其它」，用于清除官方配置后刷新洞察页
     themes = list(aliases)
-    if not themes:
-        raise HTTPException(status_code=400, detail="配置文件中没有题材")
 
     theme_members, stock_hits, _, _ = st.classify_pool(
         zt, keyword_map, themes, aliases, manual, excludes, disabled_aliases, children

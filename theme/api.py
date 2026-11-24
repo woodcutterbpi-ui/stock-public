@@ -533,6 +533,18 @@ def apply_root_theme_config(_admin: dict = Depends(require_admin)):
     return stock_config.apply_root_to_latest()
 
 
+class ClearOfficialRequest(BaseModel):
+    clear_token: bool = False
+
+
+@app.post("/api/theme-config/clear-official")
+def clear_official_theme_config(
+    payload: ClearOfficialRequest, _admin: dict = Depends(require_admin)
+):
+    """清除官方同步来的配置：删除 root 与最新交易日副本；可选删除拉取令牌。"""
+    return official_config.clear_official_config(payload.clear_token)
+
+
 @app.put("/api/limit-up/stock")
 def update_limit_up_stock(
     payload: stock_config.StockSaveRequest,

@@ -287,20 +287,37 @@ def counts(payload: dict) -> dict:
     }
 
 
-def apply_root(payload: dict) -> dict:
-    """在一个事务内整体替换 root 配置与停用标记；不触碰任何日期版本。"""
+def apply_root(payload: dict, apply_latest: bool = False) -> dict:
+    """在一个事务内整体替换 root 配置与停用标记。
+
+    `apply_latest=True` 时把 root 同时复制为最新交易日的日期版本（更早的历史版本
+    不变），返回体附 `applied_date`（无交易日数据时为 `None`）。
+    """
     disabled = {theme for theme, value in payload["enabled"].items() if not value}
+    applied_date = None
     with db_store.transaction() as cur:
         db_store.replace_root_configs(
             cur, payload["aliases"], payload["manual"], payload["exclude"],
             payload["parents"],
         )
         db_store.replace_root_flags(cur, disabled)
-    return counts(payload)
+        if apply_latest:
+            cur.execute("SELECT MAX(trade_date) AS date FROM data_batch")
+            latest = (cur.fetchone() or {}).get("date")
+            if latest:
+                db_store.replace_version_configs(
+                    cur, latest, payload["aliases"], payload["manual"],
+                    payload["exclude"], note="official sync", parents=payload["parents"],
+                )
+                db_store.replace_version_flags(cur, "root", latest)
+                applied_date = latest
+    result = counts(payload)
+    result["applied_date"] = applied_date
+    return result
 
 
 def sync_official(url: str | None = None, dry_run: bool = False) -> dict:
-    """拉取官方配置；默认写入 root。`dry_run` 只校验并返回计数。"""
+    """拉取官方配置，写入 root 并应用到最新交易日；`dry_run` 只校验并返回计数。"""
     payload = fetch_latest(url)
     result = {
         "ok": True,
@@ -313,5 +330,41 @@ def sync_official(url: str | None = None, dry_run: bool = False) -> dict:
     }
     if dry_run:
         return result
-    apply_root(payload)
+    applied = apply_root(payload, apply_latest=True)
+    result["applied_date"] = applied.get("applied_date")
+    result["recompute_dates"] = (
+        [applied["applied_date"]] if applied.get("applied_date") else []
+    )
     return result
+
+
+def clear_official_config(clear_token: bool = False) -> dict:
+    """清空 root，并删除同步时生成的最新交易日配置副本；可选删除本机拉取令牌。
+
+    更早的历史版本保持不变；删除后该日期自动回退到上一个本地快照，没有则为空。
+    """
+    deleted_version = None
+    with db_store.transaction() as cur:
+        db_store.replace_root_configs(cur, {}, {}, {}, {})
+        db_store.replace_root_flags(cur, set())
+        cur.execute("SELECT MAX(trade_date) AS date FROM data_batch")
+        latest = (cur.fetchone() or {}).get("date")
+        if latest:
+            cur.execute(
+                "SELECT 1 AS ok FROM config_version WHERE version_id = %s", (latest,)
+            )
+            if cur.fetchone():
+                db_store.delete_version(cur, latest)
+                deleted_version = latest
+    token_cleared = False
+    if clear_token:
+        pull_token_store.clear()
+        token_cleared = True
+    return {
+        "ok": True,
+        "root_cleared": True,
+        "deleted_version": deleted_version,
+        "token_cleared": token_cleared,
+        # 空配置也允许重算（见 maintenance），前端据此把洞察页入队重算
+        "recompute_dates": [latest] if latest else [],
+    }

@@ -57,6 +57,16 @@ interface PullTokenStatus {
 interface SyncResult {
   ok: boolean;
   counts?: { themes?: number; manual?: number; exclude?: number; disabled?: number };
+  applied_date?: string | null;
+  recompute_dates?: string[];
+}
+
+interface ClearOfficialResult {
+  ok: boolean;
+  root_cleared: boolean;
+  deleted_version: string | null;
+  token_cleared: boolean;
+  recompute_dates: string[];
 }
 
 export default function ConfigTab({
@@ -69,7 +79,7 @@ export default function ConfigTab({
   const [data, setData] = useState<ThemeConfigData | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [syncing, setSyncing] = useState<'sync' | 'apply' | null>(null);
+  const [syncing, setSyncing] = useState<'sync' | 'apply' | 'clear' | null>(null);
   const [error, setError] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState('');
@@ -85,6 +95,8 @@ export default function ConfigTab({
   const [pullConsent, setPullConsent] = useState(false);
   const [pullReissue, setPullReissue] = useState(false);
   const [pullError, setPullError] = useState('');
+  const [clearOpen, setClearOpen] = useState(false);
+  const [clearToken, setClearToken] = useState(false);
   const loadingRef = useRef(false);
 
   const readonly = Boolean(data && data.editable === false);
@@ -159,11 +171,16 @@ export default function ConfigTab({
       { method: 'POST' },
     );
     const counts = result.counts || {};
+    const dates = result.recompute_dates || [];
+    if (dates.length) markRecompute(dates);
+    const applied = result.applied_date
+      ? `并应用到最新交易日 ${formatDate(result.applied_date)}`
+      : '（暂无交易日数据，尚未生成日期副本）';
     message.success(
-      `已把官方题材配置写入根配置：题材 ${counts.themes ?? 0}、手工 ${counts.manual ?? 0}、排除 ${counts.exclude ?? 0}。需要当前交易日立即生效时，请点击「应用到最新交易日」。`,
+      `已把官方题材配置写入根配置${applied}：题材 ${counts.themes ?? 0}、手工 ${counts.manual ?? 0}、排除 ${counts.exclude ?? 0}。`,
       8,
     );
-    await loadConfig(data?.date);
+    await loadConfig(result.applied_date || data?.date);
   };
 
   const loadPullStatus = async () => {
@@ -267,6 +284,40 @@ export default function ConfigTab({
       await loadConfig(data?.date);
     } catch (err) {
       setError(`应用根配置失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSyncing(null);
+    }
+  };
+
+  const clearOfficial = async () => {
+    if (syncing || !canEdit) return;
+    setSyncing('clear');
+    setError('');
+    try {
+      const result = await requestJson<ClearOfficialResult>(
+        apiBase,
+        '/api/theme-config/clear-official',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clear_token: clearToken }),
+        },
+      );
+      setClearOpen(false);
+      const dates = result.recompute_dates || [];
+      if (dates.length) markRecompute(dates);
+      message.success(
+        `已清除官方配置：根配置已清空` +
+          (result.deleted_version
+            ? `，并删除最新交易日 ${formatDate(result.deleted_version)} 的配置副本`
+            : '') +
+          (result.token_cleared ? '，本机拉取令牌已删除' : '') +
+          `。排名实时生效（无更早快照时个股归入「其它」），洞察页已按当前生效配置入队重算（若未自动刷新，可手动点「重新计算」）。`,
+        8,
+      );
+      await loadConfig();
+    } catch (err) {
+      setError(`清除官方配置失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setSyncing(null);
     }
@@ -615,6 +666,18 @@ export default function ConfigTab({
                     应用到最新交易日
                   </Button>
                 </Popconfirm>
+                <Button
+                  danger
+                  loading={syncing === 'clear'}
+                  disabled={!canEdit || busy || Boolean(syncing)}
+                  onClick={() => {
+                    if (!canEdit || busy) return;
+                    setClearOpen(true);
+                    setClearToken(false);
+                  }}
+                >
+                  清除官方配置
+                </Button>
               </>
             )}
           </Space>
@@ -881,6 +944,41 @@ export default function ConfigTab({
             </div>
           </div>
         )}
+      </Modal>
+
+      <Modal
+        title="清除官方配置"
+        open={clearOpen}
+        onCancel={() => {
+          if (!syncing) setClearOpen(false);
+        }}
+        footer={[
+          <Button key="cancel" disabled={Boolean(syncing)} onClick={() => setClearOpen(false)}>
+            取消
+          </Button>,
+          <Button
+            key="clear"
+            danger
+            type="primary"
+            loading={syncing === 'clear'}
+            disabled={Boolean(syncing)}
+            onClick={() => void clearOfficial()}
+          >
+            清除
+          </Button>,
+        ]}
+        width={480}
+      >
+        <Alert
+          type="warning"
+          showIcon
+          message="该操作不可自动撤销"
+          description="将删除根配置（题材 / 别名 / 手工映射 / 排除 / 停用）以及同步时生成的最新交易日配置副本；更早的历史版本保持不变，该日期会回退到上一个本地快照（没有则为空）。需重新同步官方配置恢复。"
+          style={{ marginBottom: 12 }}
+        />
+        <Checkbox checked={clearToken} onChange={(event) => setClearToken(event.target.checked)}>
+          同时删除本机拉取令牌（之后需重新按手机号申请）
+        </Checkbox>
       </Modal>
 
       <ThemeAliasModal
