@@ -7,12 +7,10 @@ import {
   Checkbox,
   Col,
   Input,
-  Modal,
   Popconfirm,
   Row,
   Select,
   Space,
-  Spin,
   Switch,
   Table,
   Tag,
@@ -29,7 +27,7 @@ import type { ThemeConfigData, WriteResult } from './types';
 interface Props {
   apiBase: string;
   canEdit: boolean;
-  showOfficialSync: boolean;
+  reloadSignal: number;
   markRecompute: (dates: string[]) => void;
 }
 
@@ -46,47 +44,16 @@ interface MapRow {
   themes: string[];
 }
 
-interface PullTokenStatus {
-  configured: boolean;
-  source: 'env' | 'stored' | 'none';
-  phone_masked?: string;
-  created_at?: string;
-  applied_at?: string;
-}
-
-interface SyncResult {
-  ok: boolean;
-  counts?: {
-    themes?: number;
-    manual?: number;
-    exclude?: number;
-    disabled?: number;
-    excluded_concepts?: number | null;
-  };
-  applied_date?: string | null;
-  recompute_dates?: string[];
-}
-
-interface ClearOfficialResult {
-  ok: boolean;
-  root_cleared: boolean;
-  deleted_version: string | null;
-  token_cleared: boolean;
-  excluded_reset?: boolean;
-  recompute_dates: string[];
-}
-
 export default function ConfigTab({
   apiBase,
   canEdit,
-  showOfficialSync,
+  reloadSignal,
   markRecompute,
 }: Props) {
   const { message } = AntdApp.useApp();
   const [data, setData] = useState<ThemeConfigData | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [syncing, setSyncing] = useState<'sync' | 'clear' | null>(null);
   const [error, setError] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState('');
@@ -95,21 +62,9 @@ export default function ConfigTab({
   const [autoDiscover, setAutoDiscover] = useState(true);
   const [editingTheme, setEditingTheme] = useState<string | null>(null);
   const [parentTheme, setParentTheme] = useState<string | null>(null);
-  const [pullOpen, setPullOpen] = useState(false);
-  const [pullStatus, setPullStatus] = useState<PullTokenStatus | null>(null);
-  const [pullLoading, setPullLoading] = useState(false);
-  const [pullPhone, setPullPhone] = useState('');
-  const [pullConsent, setPullConsent] = useState(false);
-  const [pullReissue, setPullReissue] = useState(false);
-  const [pullError, setPullError] = useState('');
-  const [clearOpen, setClearOpen] = useState(false);
-  const [clearToken, setClearToken] = useState(false);
   const loadingRef = useRef(false);
 
   const readonly = Boolean(data && data.editable === false);
-  const needsPullToken =
-    pullStatus?.source === 'none' ||
-    (pullStatus?.source === 'stored' && pullReissue);
 
   const loadConfig = useCallback(
     async (date?: string) => {
@@ -135,6 +90,12 @@ export default function ConfigTab({
   useEffect(() => {
     void loadConfig();
   }, [loadConfig]);
+
+  useEffect(() => {
+    if (reloadSignal > 0) void loadConfig();
+    // 仅在页头同步/清除后触发，loadConfig 变化不必重复触发
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadSignal]);
 
   const requireEditable = () => {
     if (data && data.editable === false) {
@@ -168,144 +129,6 @@ export default function ConfigTab({
       );
     } finally {
       setBusy(false);
-    }
-  };
-
-  const runSync = async () => {
-    const result = await requestJson<SyncResult>(
-      apiBase,
-      '/api/theme-config/sync-official',
-      { method: 'POST' },
-    );
-    const counts = result.counts || {};
-    const dates = result.recompute_dates || [];
-    if (dates.length) markRecompute(dates);
-    const applied = result.applied_date
-      ? `并应用到最新交易日 ${formatDate(result.applied_date)}`
-      : '（暂无交易日数据，尚未生成日期副本）';
-    message.success(
-      `已把官方题材配置写入根配置${applied}：题材 ${counts.themes ?? 0}、手工 ${counts.manual ?? 0}、排除 ${counts.exclude ?? 0}` +
-        (counts.excluded_concepts != null ? `、别名排除 ${counts.excluded_concepts}` : '') +
-        '。',
-      8,
-    );
-    await loadConfig(result.applied_date || data?.date);
-  };
-
-  const loadPullStatus = async () => {
-    setPullLoading(true);
-    setPullError('');
-    try {
-      const status = await requestJson<PullTokenStatus>(
-        apiBase,
-        '/api/theme-config/pull-token',
-      );
-      setPullStatus(status);
-    } catch (err) {
-      setPullStatus(null);
-      setPullError(
-        `读取拉取令牌状态失败：${err instanceof Error ? err.message : String(err)}`,
-      );
-    } finally {
-      setPullLoading(false);
-    }
-  };
-
-  const openPullModal = () => {
-    if (!canEdit || busy) return;
-    setPullOpen(true);
-    setPullStatus(null);
-    setPullPhone('');
-    setPullConsent(false);
-    setPullReissue(false);
-    setPullError('');
-    void loadPullStatus();
-  };
-
-  const syncFromModal = async () => {
-    if (syncing || !canEdit) return;
-    setSyncing('sync');
-    setPullError('');
-    try {
-      await runSync();
-      setPullOpen(false);
-    } catch (err) {
-      setPullError(
-        `同步官方题材配置失败：${err instanceof Error ? err.message : String(err)}`,
-      );
-    } finally {
-      setSyncing(null);
-    }
-  };
-
-  const applyTokenAndSync = async () => {
-    if (syncing || !canEdit) return;
-    const phone = pullPhone.trim();
-    if (!/^1[3-9]\d{9}$/.test(phone)) {
-      setPullError('请输入 11 位有效手机号');
-      return;
-    }
-    if (!pullConsent) {
-      setPullError('请先勾选同意将手机号发送至官方');
-      return;
-    }
-    setSyncing('sync');
-    setPullError('');
-    try {
-      const status = await requestJson<PullTokenStatus>(
-        apiBase,
-        '/api/theme-config/pull-token',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ phone }),
-        },
-      );
-      setPullStatus(status);
-      setPullPhone('');
-      await runSync();
-      setPullOpen(false);
-    } catch (err) {
-      setPullError(
-        `申请或同步失败：${err instanceof Error ? err.message : String(err)}`,
-      );
-    } finally {
-      setSyncing(null);
-    }
-  };
-
-  const clearOfficial = async () => {
-    if (syncing || !canEdit) return;
-    setSyncing('clear');
-    setError('');
-    try {
-      const result = await requestJson<ClearOfficialResult>(
-        apiBase,
-        '/api/theme-config/clear-official',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ clear_token: clearToken }),
-        },
-      );
-      setClearOpen(false);
-      const dates = result.recompute_dates || [];
-      if (dates.length) markRecompute(dates);
-      message.success(
-        `已清除官方配置：根配置已清空` +
-          (result.deleted_version
-            ? `，并删除最新交易日 ${formatDate(result.deleted_version)} 的配置副本`
-            : '') +
-          (result.token_cleared ? '，本机拉取令牌已删除' : '') +
-          (result.excluded_reset ? '，别名排除已恢复默认' : '') +
-          `。排名实时生效（无更早快照时个股归入「其它」），洞察页已按当前生效配置入队重算（若未自动刷新，可手动点「重新计算」）。`,
-        8,
-      );
-      await loadConfig();
-    } catch (err) {
-      setError(`清除官方配置失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSyncing(null);
     }
   };
 
@@ -628,29 +451,6 @@ export default function ConfigTab({
             >
               刷新配置
             </Button>
-            {showOfficialSync && (
-              <>
-                <Button
-                  loading={syncing === 'sync'}
-                  disabled={!canEdit || busy || Boolean(syncing)}
-                  onClick={openPullModal}
-                >
-                  同步官方题材配置
-                </Button>
-                <Button
-                  danger
-                  loading={syncing === 'clear'}
-                  disabled={!canEdit || busy || Boolean(syncing)}
-                  onClick={() => {
-                    if (!canEdit || busy) return;
-                    setClearOpen(true);
-                    setClearToken(false);
-                  }}
-                >
-                  清除官方配置
-                </Button>
-              </>
-            )}
           </Space>
         }
       />
@@ -800,157 +600,6 @@ export default function ConfigTab({
         </Col>
       </Row>
 
-      <Modal
-        title="同步官方题材配置"
-        open={pullOpen}
-        onCancel={() => {
-          if (!syncing) setPullOpen(false);
-        }}
-        footer={null}
-        width={480}
-      >
-        {pullLoading ? (
-          <div style={{ padding: '24px 0', textAlign: 'center' }}>
-            <Spin />
-          </div>
-        ) : pullStatus ? (
-          <div>
-            {pullError && (
-              <Alert
-                type="error"
-                showIcon
-                message={pullError}
-                style={{ marginBottom: 12 }}
-              />
-            )}
-            {pullStatus.source === 'env' ? (
-              <Alert
-                type="info"
-                showIcon
-                message="已通过服务器环境变量配置拉取令牌，直接同步即可。"
-                style={{ marginBottom: 12 }}
-              />
-            ) : pullStatus.source === 'stored' && !pullReissue ? (
-              <Alert
-                type="success"
-                showIcon
-                message={`已申请拉取令牌${pullStatus.phone_masked ? `（${pullStatus.phone_masked}）` : ''}`}
-                description={
-                  pullStatus.created_at ? `申请时间：${pullStatus.created_at}` : undefined
-                }
-                style={{ marginBottom: 12 }}
-              />
-            ) : (
-              <>
-                <div style={{ color: 'rgba(0, 0, 0, 0.65)', marginBottom: 12 }}>
-                  填写手机号向官方申请配置同步授权。每个手机号对应一个令牌，仅用于配置同步。
-                </div>
-                <Input
-                  value={pullPhone}
-                  onChange={(event) => setPullPhone(event.target.value.trim())}
-                  placeholder="请输入 11 位手机号"
-                  maxLength={11}
-                  inputMode="numeric"
-                  autoComplete="tel"
-                  disabled={Boolean(syncing)}
-                />
-                <Checkbox
-                  checked={pullConsent}
-                  onChange={(event) => setPullConsent(event.target.checked)}
-                  disabled={Boolean(syncing)}
-                  style={{ marginTop: 12 }}
-                >
-                  同意将手机号发送至官方，仅用于配置同步授权
-                </Checkbox>
-              </>
-            )}
-            <div
-              style={{
-                marginTop: 16,
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: 8,
-              }}
-            >
-              {pullStatus.source === 'stored' && !pullReissue && (
-                <Button
-                  disabled={Boolean(syncing)}
-                  onClick={() => {
-                    setPullReissue(true);
-                    setPullError('');
-                  }}
-                >
-                  重新申请
-                </Button>
-              )}
-              <Button disabled={Boolean(syncing)} onClick={() => setPullOpen(false)}>
-                取消
-              </Button>
-              <Button
-                type="primary"
-                loading={syncing === 'sync'}
-                disabled={!canEdit || busy || Boolean(syncing)}
-                onClick={() => {
-                  if (needsPullToken) void applyTokenAndSync();
-                  else void syncFromModal();
-                }}
-              >
-                {needsPullToken ? '申请并同步' : '同步'}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div>
-            <Alert
-              type="error"
-              showIcon
-              message={pullError || '读取拉取令牌状态失败'}
-              style={{ marginBottom: 12 }}
-            />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <Button onClick={() => setPullOpen(false)}>取消</Button>
-              <Button type="primary" onClick={() => void loadPullStatus()}>
-                重试
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      <Modal
-        title="清除官方配置"
-        open={clearOpen}
-        onCancel={() => {
-          if (!syncing) setClearOpen(false);
-        }}
-        footer={[
-          <Button key="cancel" disabled={Boolean(syncing)} onClick={() => setClearOpen(false)}>
-            取消
-          </Button>,
-          <Button
-            key="clear"
-            danger
-            type="primary"
-            loading={syncing === 'clear'}
-            disabled={Boolean(syncing)}
-            onClick={() => void clearOfficial()}
-          >
-            清除
-          </Button>,
-        ]}
-        width={480}
-      >
-        <Alert
-          type="warning"
-          showIcon
-          message="该操作不可自动撤销"
-          description="将删除根配置（题材 / 别名 / 手工映射 / 排除 / 停用）、别名排除关键词（恢复默认 次新股 / ST股）以及同步时生成的最新交易日配置副本；更早的历史版本保持不变，该日期会回退到上一个本地快照（没有则为空）。需重新同步官方配置恢复。"
-          style={{ marginBottom: 12 }}
-        />
-        <Checkbox checked={clearToken} onChange={(event) => setClearToken(event.target.checked)}>
-          同时删除本机拉取令牌（之后需重新按手机号申请）
-        </Checkbox>
-      </Modal>
 
       <ThemeAliasModal
         open={Boolean(editingTheme)}

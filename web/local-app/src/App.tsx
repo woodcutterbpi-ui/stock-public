@@ -12,6 +12,7 @@ import { SessionUser, useSessionUser } from './hooks';
 import LimitTab from './LimitTab';
 import ConceptExcludeTab from './ConceptExcludeTab';
 import ConfigTab from './ConfigTab';
+import OfficialSyncControls from './OfficialSyncControls';
 import DashboardPage from './DashboardPage';
 import WatchlistPage from './WatchlistPage';
 import UserPage from './UserPage';
@@ -222,6 +223,7 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
   const [pending, setPending] = useState<string[]>(loadPending);
   const [recomputing, setRecomputing] = useState(false);
+  const [configReloadTick, setConfigReloadTick] = useState(0);
 
   useEffect(() => {
     const onHash = () => {
@@ -371,22 +373,31 @@ export default function App() {
                     antd 5
                   </Tag>
                   {isAdmin && (
-                    <Button
-                      className={pending.length ? 'admin-recompute is-pending' : 'admin-recompute'}
-                      onClick={runRecompute}
-                      disabled={recomputing || !pending.length}
-                      loading={recomputing}
-                      title={
-                        pending.length
-                          ? `待重算：${pending.map(formatDate).join('、')}`
-                          : '没有待重算的交易日'
-                      }
-                    >
-                      重新计算
-                      {pending.length > 0 && (
-                        <span className="admin-recompute-count">{pending.length}</span>
+                    <>
+                      {SHOW_OFFICIAL_SYNC && (
+                        <OfficialSyncControls
+                          apiBase={apiBase}
+                          markRecompute={markRecompute}
+                          onChanged={() => setConfigReloadTick((value) => value + 1)}
+                        />
                       )}
-                    </Button>
+                      <Button
+                        className={pending.length ? 'admin-recompute is-pending' : 'admin-recompute'}
+                        onClick={runRecompute}
+                        disabled={recomputing || !pending.length}
+                        loading={recomputing}
+                        title={
+                          pending.length
+                            ? `待重算：${pending.map(formatDate).join('、')}`
+                            : '没有待重算的交易日'
+                        }
+                      >
+                        重新计算
+                        {pending.length > 0 && (
+                          <span className="admin-recompute-count">{pending.length}</span>
+                        )}
+                      </Button>
+                    </>
                   )}
                 </div>
               </div>
@@ -425,7 +436,7 @@ export default function App() {
                     <ConfigTab
                       apiBase={apiBase}
                       canEdit={isAdmin}
-                      showOfficialSync={SHOW_OFFICIAL_SYNC}
+                      reloadSignal={configReloadTick}
                       markRecompute={markRecompute}
                     />
                   ),
