@@ -470,7 +470,7 @@ def get_limit_up(
     date: str | None = Query(
         None, description="交易日，格式 YYYYMMDD 或 latest；默认最新已生成日期"
     ),
-    _user: dict = Depends(current_user),
+    _admin: dict = Depends(require_admin),
 ):
     return stock_config.limit_up_payload(date)
 
@@ -480,7 +480,7 @@ def get_theme_config(
     date: str | None = Query(
         None, description="生效日期，格式 YYYYMMDD 或 latest；默认最新已生成日期"
     ),
-    _user: dict = Depends(current_user),
+    _admin: dict = Depends(require_admin),
 ):
     return stock_config.theme_config_payload(date)
 
@@ -786,7 +786,7 @@ class ConceptExclusionsRequest(BaseModel):
 
 
 @app.get("/api/concept-exclusions")
-def get_concept_exclusions(_user: dict = Depends(current_user)):
+def get_concept_exclusions(_admin: dict = Depends(require_admin)):
     return JSONResponse(
         content=concept_exclusion.status(), headers={"Cache-Control": "no-store"}
     )

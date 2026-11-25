@@ -62,7 +62,7 @@ curl http://127.0.0.1:8000/health
 docker compose exec api python users.py create-user --username admin --admin
 ```
 
-命令会提示输入密码。管理员可以创建普通用户、修改题材配置。
+命令会提示输入密码。管理员可以创建普通用户、修改题材配置；普通用户只能看看板（统计分析 / 我的自选），看不到也无法访问配置管理。
 
 ### 首次数据刷新
 

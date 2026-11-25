@@ -62,7 +62,7 @@ const NAV_SECTIONS: Array<{
   {
     label: '管理',
     items: [
-      { route: 'limit', href: '#limit', label: '配置管理' },
+      { route: 'limit', href: '#limit', label: '配置管理', adminOnly: true },
       { route: 'datasource', href: '#datasource', label: '数据源配置', adminOnly: true },
       { route: 'users', href: '#users', label: '用户管理', adminOnly: true },
       ...(OpsPage
@@ -140,29 +140,33 @@ function NavDrawer({
           </button>
         </div>
         <nav className='nav-drawer-body'>
-          {NAV_SECTIONS.map((section) => (
-            <div className='nav-section' key={section.label}>
-              <span className='nav-section-label'>{section.label}</span>
-              {section.items.filter((item) => !item.adminOnly || isAdmin).map((item) => {
-                const active =
-                  Boolean(item.route) &&
-                  (route === item.route ||
-                    (item.route === 'limit' && (route === 'config' || route === 'exclude')));
-                return (
-                  <a
-                    key={item.href}
-                    className={active ? 'nav-item is-active' : 'nav-item'}
-                    href={item.href}
-                    onClick={onClose}
-                    aria-current={active ? 'page' : undefined}
-                  >
-                    {item.label}
-                    {item.external && <span className='nav-item-external'>↗</span>}
-                  </a>
-                );
-              })}
-            </div>
-          ))}
+          {NAV_SECTIONS.map((section) => {
+            const items = section.items.filter((item) => !item.adminOnly || isAdmin);
+            if (!items.length) return null;
+            return (
+              <div className='nav-section' key={section.label}>
+                <span className='nav-section-label'>{section.label}</span>
+                {items.map((item) => {
+                  const active =
+                    Boolean(item.route) &&
+                    (route === item.route ||
+                      (item.route === 'limit' && (route === 'config' || route === 'exclude')));
+                  return (
+                    <a
+                      key={item.href}
+                      className={active ? 'nav-item is-active' : 'nav-item'}
+                      href={item.href}
+                      onClick={onClose}
+                      aria-current={active ? 'page' : undefined}
+                    >
+                      {item.label}
+                      {item.external && <span className='nav-item-external'>↗</span>}
+                    </a>
+                  );
+                })}
+              </div>
+            );
+          })}
         </nav>
         {user && (
           <div className='nav-drawer-foot'>
@@ -265,6 +269,17 @@ export default function App() {
     setRoute('dashboard');
   }, [isAdmin, route, userLoading]);
 
+  useEffect(() => {
+    if (userLoading || isAdmin) return;
+    if (route !== 'limit' && route !== 'config' && route !== 'exclude') return;
+    try {
+      history.replaceState(null, '', '#dashboard');
+    } catch {
+      /* ignore */
+    }
+    setRoute('dashboard');
+  }, [isAdmin, route, userLoading]);
+
   const changeTab = (key: string) => {
     const next: TabKey =
       key === 'config' ? 'config' : key === 'exclude' ? 'exclude' : 'limit';
@@ -355,6 +370,8 @@ export default function App() {
           <DataSourcePage apiBase={apiBase} canEdit={isAdmin} />
         ) : route === 'ops' && isAdmin && OpsPage ? (
           <OpsPage apiBase={apiBase} />
+        ) : !isAdmin ? (
+          <DashboardPage apiBase={apiBase} canEdit={false} />
         ) : (
           <>
             <header className="admin-hero">
