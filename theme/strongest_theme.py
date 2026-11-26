@@ -20,6 +20,7 @@ MAX_BOARD_CAP = 3  # 评分时最高板按 3 板封顶，避免单只高标主�
 W_HEIGHT = 1     # 连板高度和
 W_HEAT = 0.01    # 东财人气关键词热度
 THEME_HEAT_MIN_RATIO = 10  # 题材命中热度低于该股最大概念热度 1/N 时忽略该归属
+THEME_HEAT_WEAK_RATIO = 5  # 归属热度落在 [1/THEME_HEAT_MIN_RATIO, 1/THEME_HEAT_WEAK_RATIO) 时展示为「弱」
 
 MID_MIN_CAP = 100e8   # 中军流通市值下限（严格大于百亿）
 MID_MAX_COUNT = 3     # 每个题材最多中军数量
@@ -137,6 +138,15 @@ def heat_ceiling(kw, enabled_aliases: dict, disabled_aliases: dict | None = None
             and not (disabled_aliases and disabled_only(concept))
         ),
         default=0,
+    )
+
+
+def is_weak_heat(heat: int, max_heat: int) -> bool:
+    """归属热度落在 [1/THEME_HEAT_MIN_RATIO, 1/THEME_HEAT_WEAK_RATIO) 时视为弱归属。"""
+    return (
+        max_heat > 0
+        and heat * THEME_HEAT_MIN_RATIO >= max_heat
+        and heat * THEME_HEAT_WEAK_RATIO < max_heat
     )
 
 

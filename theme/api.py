@@ -1162,6 +1162,7 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
     mid_cap = median(to_float(row["流通市值"]) for row in stocks)
 
     theme_members = {theme: {} for theme in themes}
+    weak_members = {theme: set() for theme in themes}
     child_members = {child: {} for child in children}
     assigned_codes = set()
     for row in stocks:
@@ -1208,6 +1209,8 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
                     continue
                 hits[theme] = heat
                 theme_members[theme][name] = member_from_row(row, heat)
+                if st.is_weak_heat(heat, max_heat):
+                    weak_members[theme].add(name)
 
         for child, heat in _child_hits(
             row, kw, heat_map, hits, children, child_aliases, set(assigned),
@@ -1247,6 +1250,8 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
             other_broken.append(entry)
 
     stats = [st.rollup(theme, theme_members[theme], mid_amount, mid_cap) for theme in themes]
+    for stat in stats:
+        stat["weak"] = sorted(weak_members.get(stat["theme"], ()))
     child_stats = [
         st.rollup(child, members, mid_amount, mid_cap)
         for child, members in child_members.items()
@@ -1303,6 +1308,7 @@ def stat_fields(stat: dict, history: dict, yesterday: dict,
         "跟风": st.fmt_members(stat["members"], stat["followers"]),
         "标记": [],
         "强势股": stat.get("strong", []),
+        "弱归属": stat.get("weak", []),
         "成分股": "、".join(
             f"{name}({member['board']}板)"
             for name, member in sorted(

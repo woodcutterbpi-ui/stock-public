@@ -57,14 +57,17 @@ function StockTags({
   raw,
   variant,
   marks,
+  weak,
   onOpenStock,
 }: {
   raw: unknown;
   variant: 'leader' | 'normal' | 'other';
   marks: StockMarksIndex;
+  weak?: string[];
   onOpenStock: StockOpenHandler;
 }) {
   const items = parseStockList(raw);
+  const weakSet = new Set(weak || []);
   if (items.length === 0) {
     return (
       <span className={variant === 'other' ? 'role-empty role-empty--other' : 'role-empty'}>—</span>
@@ -89,6 +92,11 @@ function StockTags({
             >
               {item.name}
             </span>
+            {variant !== 'other' && weakSet.has(item.name) && (
+              <em className="stock-weak" title="题材归因较弱（热度区间 1/10–1/5）">
+                弱
+              </em>
+            )}
             {item.board !== null && (
               <span className={`stock-board board--${boardLevel(item.board)}`}>
                 ({item.board}板)
@@ -412,6 +420,7 @@ function ThemeRow({
           raw={row['龙头']}
           variant={isOther ? 'other' : 'leader'}
           marks={marks}
+          weak={row['弱归属']}
           onOpenStock={onOpenStock}
         />
       </div>
@@ -426,6 +435,7 @@ function ThemeRow({
           raw={row['中军']}
           variant={isOther ? 'other' : 'normal'}
           marks={marks}
+          weak={row['弱归属']}
           onOpenStock={onOpenStock}
         />
       </div>
@@ -434,6 +444,7 @@ function ThemeRow({
           raw={isOther ? row['成分股'] : row['跟风']}
           variant={isOther ? 'other' : 'normal'}
           marks={marks}
+          weak={row['弱归属']}
           onOpenStock={onOpenStock}
         />
       </div>

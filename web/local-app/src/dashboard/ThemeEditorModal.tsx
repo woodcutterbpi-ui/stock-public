@@ -246,6 +246,9 @@ export default function ThemeEditorModal({
                 ? (data.assigned || []).map((theme) => (
                     <span className="tx-tag" key={theme}>
                       {theme}
+                      {(data.assigned_weak || []).includes(theme) && (
+                        <em className="tx-weak">弱</em>
+                      )}
                     </span>
                   ))
                 : '—（当前无题材归属）'}

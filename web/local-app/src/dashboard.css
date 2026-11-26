@@ -175,7 +175,7 @@
       border: 1px solid #e8edf4; border-radius: 6px;
       background: #f5f7fb; color: #2c3850;
       font-size: 13px; line-height: 1.25;
-    }.dash-page .stock-star { flex: 0 0 auto; color: #c9941a; font-size: 11px; line-height: 1; margin-right: 2px; }.dash-page .stock-tag.is-starred, .dash-page .ladder-stock.is-starred, .dash-page .stg-tag--stock.is-starred, .dash-page .promo-chip.is-starred { border-color: #e6c56a; background: #fffbeb; }.dash-page .stock-name.is-starred { color: #8a5a00; font-weight: 700; }.dash-page .stock-name { flex: 0 0 auto; white-space: nowrap; }.dash-page .stock-board {
+    }.dash-page .stock-star { flex: 0 0 auto; color: #c9941a; font-size: 11px; line-height: 1; margin-right: 2px; }.dash-page .stock-tag.is-starred, .dash-page .ladder-stock.is-starred, .dash-page .stg-tag--stock.is-starred, .dash-page .promo-chip.is-starred { border-color: #e6c56a; background: #fffbeb; }.dash-page .stock-name.is-starred { color: #8a5a00; font-weight: 700; }.dash-page .stock-name { flex: 0 0 auto; white-space: nowrap; }.dash-page .stock-weak { flex: 0 0 auto; padding: 0 3px; border-radius: 3px; background: #fff2e0; color: #b26a00; font-size: 9px; font-style: normal; line-height: 12px; }.dash-page .stock-board {
       padding: 1px 5px; border-radius: 4px;
       font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
       line-height: 1.35; white-space: nowrap;
@@ -456,6 +456,9 @@
     }.dash-page .tx-assigned[hidden] { display: none; }.dash-page .tx-assigned strong { color: #33415c; }.dash-page .tx-assigned .tx-tag {
       display: inline-block; margin: 0 6px 0 0; padding: 1px 7px;
       border-radius: 9px; background: #f1f4f9; color: #4a566e; font-size: 11px;
+    }.dash-page .tx-assigned .tx-weak {
+      margin-left: 3px; padding: 0 3px; border-radius: 3px;
+      background: #fff2e0; color: #b26a00; font-size: 9px; font-style: normal;
     }.dash-page .role-edit-btn {
       padding: 1px 6px;
       border: 1px solid #e2e8f1; border-radius: 8px;

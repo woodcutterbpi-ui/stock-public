@@ -655,6 +655,17 @@ body {
   color: #2f5aa8;
 }
 
+.config-tag-weak {
+  margin-left: 3px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: #fff2e0;
+  color: #b26a00;
+  font-size: 9px;
+  font-style: normal;
+  line-height: 12px;
+}
+
 .config-tag--manual.ant-tag {
   border-color: #f3d3d5;
   background: #fdf3f3;

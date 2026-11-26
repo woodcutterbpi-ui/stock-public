@@ -204,6 +204,7 @@ export interface RankingRow {
   跟风?: string;
   成分股?: string;
   强势股?: StrongStock[];
+  弱归属?: string[];
   炸板数?: number;
   炸板率?: number | string | null;
   炸板股?: BrokenStock[];
@@ -353,6 +354,7 @@ export interface ThemeConfigPayload {
   manual?: string[];
   exclude?: string[];
   assigned?: string[];
+  assigned_weak?: string[];
   assigned_children?: string[];
   concepts?: Array<{ name: string; heat: number }>;
   themes?: string[];

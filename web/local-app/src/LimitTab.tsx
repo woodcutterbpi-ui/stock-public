@@ -25,13 +25,23 @@ function ChangeText({ value }: { value: number }) {
   );
 }
 
-function TagList({ values, tone }: { values: string[]; tone: 'assigned' | 'manual' | 'exclude' }) {
+function TagList({
+  values,
+  tone,
+  weak,
+}: {
+  values: string[];
+  tone: 'assigned' | 'manual' | 'exclude';
+  weak?: string[];
+}) {
   if (!values || !values.length) return <span className="tag-empty">—</span>;
+  const weakSet = new Set(weak || []);
   return (
     <span className="tag-line">
       {values.map((value) => (
         <Tag key={value} className={`config-tag config-tag--${tone}`}>
           {value}
+          {tone === 'assigned' && weakSet.has(value) && <em className="config-tag-weak">弱</em>}
         </Tag>
       ))}
     </span>
@@ -185,7 +195,7 @@ export default function LimitTab({ apiBase, canEdit, markRecompute }: Props) {
         <div className="config-lines">
           <div className="config-line">
             <span className="config-label">归属</span>
-            <TagList values={stock.assigned} tone="assigned" />
+            <TagList values={stock.assigned} tone="assigned" weak={stock.assigned_weak} />
           </div>
           <div className="config-line">
             <span className="config-label">所属</span>
