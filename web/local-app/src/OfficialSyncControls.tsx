@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, App as AntdApp, Button, Checkbox, Input, Modal, Spin } from 'antd';
+import { Alert, App as AntdApp, Button, Checkbox, Divider, Input, Modal, Spin } from 'antd';
 import { formatDate, requestJson } from './api';
 
 interface Props {
@@ -40,11 +40,12 @@ interface ClearOfficialResult {
 
 export default function OfficialSyncControls({ apiBase, markRecompute, onChanged }: Props) {
   const { message } = AntdApp.useApp();
-  const [syncing, setSyncing] = useState<'sync' | 'clear' | null>(null);
+  const [syncing, setSyncing] = useState<'sync' | 'token' | 'clear' | null>(null);
   const [pullOpen, setPullOpen] = useState(false);
   const [pullStatus, setPullStatus] = useState<PullTokenStatus | null>(null);
   const [pullLoading, setPullLoading] = useState(false);
   const [pullPhone, setPullPhone] = useState('');
+  const [pullTokenInput, setPullTokenInput] = useState('');
   const [pullConsent, setPullConsent] = useState(false);
   const [pullReissue, setPullReissue] = useState(false);
   const [pullError, setPullError] = useState('');
@@ -100,6 +101,7 @@ export default function OfficialSyncControls({ apiBase, markRecompute, onChanged
     setPullOpen(true);
     setPullStatus(null);
     setPullPhone('');
+    setPullTokenInput('');
     setPullConsent(false);
     setPullReissue(false);
     setPullError('');
@@ -152,6 +154,38 @@ export default function OfficialSyncControls({ apiBase, markRecompute, onChanged
     } catch (err) {
       setPullError(
         `申请或同步失败：${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      setSyncing(null);
+    }
+  };
+
+  const saveTokenAndSync = async () => {
+    if (syncing) return;
+    const token = pullTokenInput.trim();
+    if (token.length < 16) {
+      setPullError('请输入从官方微信小程序获取的 TOKEN');
+      return;
+    }
+    setSyncing('token');
+    setPullError('');
+    try {
+      const status = await requestJson<PullTokenStatus>(
+        apiBase,
+        '/api/theme-config/pull-token',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token }),
+        },
+      );
+      setPullStatus(status);
+      setPullTokenInput('');
+      await runSync();
+      setPullOpen(false);
+    } catch (err) {
+      setPullError(
+        `使用 TOKEN 失败：${err instanceof Error ? err.message : String(err)}`,
       );
     } finally {
       setSyncing(null);
@@ -244,7 +278,7 @@ export default function OfficialSyncControls({ apiBase, markRecompute, onChanged
               <Alert
                 type="success"
                 showIcon
-                message={`已申请拉取令牌${pullStatus.phone_masked ? `（${pullStatus.phone_masked}）` : ''}`}
+                message={`已保存拉取令牌${pullStatus.phone_masked ? `（${pullStatus.phone_masked}）` : ''}`}
                 description={
                   pullStatus.created_at ? `申请时间：${pullStatus.created_at}` : undefined
                 }
@@ -252,6 +286,28 @@ export default function OfficialSyncControls({ apiBase, markRecompute, onChanged
               />
             ) : (
               <>
+                <div style={{ color: 'rgba(0, 0, 0, 0.65)', marginBottom: 8 }}>
+                  TOKEN 可在官方微信小程序点击「我的TOKEN」按钮获取后粘贴到这里。
+                </div>
+                <Input.Password
+                  value={pullTokenInput}
+                  onChange={(event) => setPullTokenInput(event.target.value.trim())}
+                  placeholder="粘贴 TOKEN"
+                  disabled={Boolean(syncing)}
+                />
+                <Button
+                  type="primary"
+                  block
+                  style={{ marginTop: 12 }}
+                  loading={syncing === 'token'}
+                  disabled={Boolean(syncing)}
+                  onClick={() => void saveTokenAndSync()}
+                >
+                  使用 TOKEN 并同步
+                </Button>
+                <Divider plain style={{ margin: '16px 0 12px' }}>
+                  或按手机号申请
+                </Divider>
                 <div style={{ color: 'rgba(0, 0, 0, 0.65)', marginBottom: 12 }}>
                   填写手机号向官方申请配置同步授权。每个手机号对应一个令牌，仅用于配置同步。
                 </div>
@@ -290,7 +346,7 @@ export default function OfficialSyncControls({ apiBase, markRecompute, onChanged
                     setPullError('');
                   }}
                 >
-                  重新申请
+                  更换令牌
                 </Button>
               )}
               <Button disabled={Boolean(syncing)} onClick={() => setPullOpen(false)}>
@@ -305,7 +361,7 @@ export default function OfficialSyncControls({ apiBase, markRecompute, onChanged
                   else void syncFromModal();
                 }}
               >
-                {needsPullToken ? '申请并同步' : '同步'}
+                {needsPullToken ? '手机号申请并同步' : '同步'}
               </Button>
             </div>
           </div>
@@ -358,7 +414,7 @@ export default function OfficialSyncControls({ apiBase, markRecompute, onChanged
           style={{ marginBottom: 12 }}
         />
         <Checkbox checked={clearToken} onChange={(event) => setClearToken(event.target.checked)}>
-          同时删除本机拉取令牌（之后需重新按手机号申请）
+          同时删除本机拉取令牌（之后需重新填写 TOKEN 或按手机号申请）
         </Checkbox>
       </Modal>
     </>
