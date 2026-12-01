@@ -9,7 +9,7 @@ import CalendarCard from '../../calendar/CalendarCard'
 import BoardLadder from '../../insight/BoardLadder'
 import MarketCard from '../../insight/MarketCard'
 
-const ICP = (process.env.TARO_APP_ICP || '').trim()
+const POLICE = (process.env.TARO_APP_POLICE || '').trim()
 
 export default function Index() {
   const [modeError, setModeError] = useState('')
@@ -151,12 +151,12 @@ export default function Index() {
 
         <View className='page-foot'>
           <Text>数据接口：/api/calendar · /api/insight · 建除十二神按月建推算</Text>
-          {ICP ? (
+          {POLICE ? (
             <Text
               className='page-foot-icp'
               onClick={() => window.open('https://beian.mps.gov.cn/', '_blank')}
             >
-              {ICP}
+              {POLICE}
             </Text>
           ) : null}
         </View>

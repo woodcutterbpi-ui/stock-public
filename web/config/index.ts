@@ -9,9 +9,10 @@ import prodConfig from './prod'
 const DEFAULT_API_BASE = ''
 const APP_API_BASE = (process.env.TARO_APP_API_BASE || DEFAULT_API_BASE).trim()
 
-// 备案号通过构建期注入，源码不留真实备案号（public 快照无需改动）。
-//   TARO_APP_ICP=沪ICP备00000000号 npm run build:h5
-const APP_ICP = (process.env.TARO_APP_ICP || '').trim()
+// 公安备案信息通过构建期注入，源码不留真实备案号（public 快照无需改动）。
+// 今日历 / 数据观察两个 H5 页脚共用。
+//   TARO_APP_POLICE=沪公网安备00000000000号 npm run build:h5
+const APP_POLICE = (process.env.TARO_APP_POLICE || '').trim()
 
 // https://taro-docs.jd.com/docs/next/config#defineconfig-辅助函数
 export default defineConfig<'webpack5'>(async (merge) => {
@@ -32,7 +33,7 @@ export default defineConfig<'webpack5'>(async (merge) => {
     ],
     defineConstants: {
       'process.env.TARO_APP_API_BASE': JSON.stringify(APP_API_BASE),
-      'process.env.TARO_APP_ICP': JSON.stringify(APP_ICP)
+      'process.env.TARO_APP_POLICE': JSON.stringify(APP_POLICE)
     },
     copy: {
       patterns: [
