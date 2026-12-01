@@ -3,6 +3,8 @@
 import argparse
 import json
 import re
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -34,6 +36,11 @@ RECENT_LIMIT_TRADE_DAYS = 3  # 回看的交易日数量，用于“近三日涨�
 KEYWORD_RETENTION_DAYS = 30  # 概念热度缓存保留天数
 POOL_CACHE_TTL = 180  # 东财涨停/炸板池最多 3 分钟拉一次；15 秒定时只刷新行情层
 POOL_CACHE_RETENTION_DAYS = 30
+THS_RETRY_SECONDS = 300     # 同花顺概念页抓取失败后的冷却秒数
+THS_FETCH_WORKERS = 3       # 同花顺概念页并发抓取数
+THS_REQUEST_TIMEOUT = 5     # 同花顺概念页单页超时（秒）
+
+_THS_LOCK = threading.Lock()
 
 BASE_DIR = Path(__file__).resolve().parent
 # 以下 JSON 仅用于 legacy 导入/快照；正常运行的题材配置以 MySQL 为准。
@@ -150,6 +157,31 @@ def is_weak_heat(heat: int, max_heat: int) -> bool:
     )
 
 
+def ths_concepts_for(ths_map: dict | None, code: str) -> list[str]:
+    """该股缓存的同花顺概念（已过全局别名排除）。"""
+    names = (ths_map or {}).get(str(code)) or []
+    return [name for name in names if name and not concept_exclusion.is_excluded(name)]
+
+
+def select_ths_theme(names, themes: list, aliases: dict,
+                     excluded: set | None = None):
+    """同花顺兜底：从命中的题材中选唯一一个，返回 (题材, 命中概念) 或 None。
+
+    选择规则：命中的同花顺概念条数最多者；并列时按 themes 的配置顺序取第一个。
+    """
+    excluded = excluded or set()
+    best = None
+    best_count = 0
+    for theme in themes:
+        if theme in excluded:
+            continue
+        matched = sorted({name for name in names if match_theme(name, theme, aliases)})
+        if len(matched) > best_count:
+            best = (theme, matched)
+            best_count = len(matched)
+    return best
+
+
 def disabled_alias_map(aliases: dict, flags: dict) -> dict:
     return {theme: values for theme, values in aliases.items() if not flags.get(theme, True)}
 
@@ -244,6 +276,54 @@ def fetch_keywords_cached(date: str, codes, names: dict | None = None) -> dict:
         pass
     cache.update(fetched)
     return cache
+
+
+def fetch_ths_cached(date: str, codes) -> dict:
+    """当日同花顺概念缓存：按交易日存 stock_pool_cache(kind='ths')，只补抓缺失/冷却期满的代码。
+
+    payload = {"concepts": {code: [概念名]}, "attempts": {code: epoch}}；失败代码记
+    attempts，冷却 THS_RETRY_SECONDS 内不再重试，返回空列表（该股本次保持「其它」）。
+    """
+    cache = db_store.load_pool_cache(date, "ths") or {}
+    raw_concepts = cache.get("concepts")
+    raw_attempts = cache.get("attempts")
+    concepts = {
+        str(code): [str(name) for name in names if name]
+        for code, names in (raw_concepts.items() if isinstance(raw_concepts, dict) else [])
+        if isinstance(names, list)
+    }
+    attempts = {
+        str(code): float(ts)
+        for code, ts in (raw_attempts.items() if isinstance(raw_attempts, dict) else [])
+        if isinstance(ts, (int, float))
+    }
+    now = time.time()
+    wanted = sorted({str(code) for code in codes if str(code)})
+    missing = [
+        code for code in wanted
+        if code not in concepts and now - attempts.get(code, 0) > THS_RETRY_SECONDS
+    ]
+    if not missing:
+        return concepts
+
+    import stock_f10  # 惰性导入：避免常规路径加载抓取依赖
+
+    def fetch(code: str) -> tuple:
+        try:
+            items = stock_f10._fetch_concepts(code, timeout=THS_REQUEST_TIMEOUT)
+            return code, [str(item.get("name")) for item in items if item.get("name")], True
+        except Exception:
+            return code, [], False
+
+    with _THS_LOCK:
+        with ThreadPoolExecutor(max_workers=THS_FETCH_WORKERS) as pool:
+            for code, names, ok in pool.map(fetch, missing):
+                # 成功（含空概念页）才写入 concepts；失败只记 attempts，冷却后再试。
+                if ok:
+                    concepts[code] = names
+                attempts[code] = now
+        db_store.save_pool_cache(date, "ths", {"concepts": concepts, "attempts": attempts})
+    return concepts
 
 
 def recent_trade_dates(date: str, count: int = HISTORY_TRADE_DAYS) -> list:
@@ -637,7 +717,8 @@ def build_broken_theme_rows(broken_rows, keyword_map: dict, themes: list,
                             aliases: dict, manual: dict, excludes: dict,
                             disabled_aliases: dict | None = None,
                             children: dict | None = None,
-                            child_aliases: dict | None = None) -> list:
+                            child_aliases: dict | None = None,
+                            ths_map: dict | None = None) -> list:
     """把炸板股按题材归类，落盘为 per-theme 明细；未归类的记为「其它」。"""
     children = children or {}
     child_aliases = child_aliases or {}
@@ -650,7 +731,7 @@ def build_broken_theme_rows(broken_rows, keyword_map: dict, themes: list,
         seen.add(code)
         hits, _, _ = assign_themes(
             row, keyword_map, themes, aliases, manual, excludes,
-            disabled_aliases, children,
+            disabled_aliases, children, ths_map,
         )
         entry = {
             "代码": code,
@@ -676,12 +757,14 @@ def build_broken_theme_rows(broken_rows, keyword_map: dict, themes: list,
 
 def assign_themes(row, keyword_map: dict, themes: list, aliases: dict, manual: dict,
                   excludes: dict, disabled_aliases: dict | None = None,
-                  children: dict | None = None):
+                  children: dict | None = None, ths_map: dict | None = None):
     """单只股票的题材归属，返回 (hits, excluded_themes, invalid_manual)。
 
-    hits 形如 {题材: (命中热度, 命中概念, "手工"|"概念")}；规则与收盘管线一致，
-    盘中采集复用本函数以保证与题材排名同口径。children 是启用子板块 → 父板块
+    hits 形如 {题材: (命中热度, 命中概念, "手工"|"概念"|"同花顺")}；规则与收盘管线
+    一致，盘中采集复用本函数以保证与题材排名同口径。children 是启用子板块 → 父板块
     的映射：手工映射到子板块等同于映射到父板块，子板块的排除不影响父板块。
+    ths_map 为当日同花顺概念缓存：仅当东财没有给出任何归属且无有效手工映射时，
+    用同花顺概念补一个题材（热度 0）。
     """
     children = children or {}
     code = str(row["代码"])
@@ -729,6 +812,13 @@ def assign_themes(row, keyword_map: dict, themes: list, aliases: dict, manual: d
             if heat * THEME_HEAT_MIN_RATIO < max_heat:
                 continue
             hits[theme] = (heat, matched, "概念")
+    if ths_map and not hits and not valid_manual:
+        picked = select_ths_theme(
+            ths_concepts_for(ths_map, code), themes, aliases, excluded
+        )
+        if picked:
+            theme, matched = picked
+            hits[theme] = (0, matched, "同花顺")
     return hits, excluded_hits, invalid_manual
 
 
@@ -743,7 +833,7 @@ def _pool_rows(pool):
 
 def classify_pool(zt, keyword_map: dict, themes: list, aliases: dict, manual: dict,
                   excludes: dict, disabled_aliases: dict | None = None,
-                  children: dict | None = None):
+                  children: dict | None = None, ths_map: dict | None = None):
     theme_members = {theme: {} for theme in themes}
     stock_hits = []
     exclusions = []
@@ -751,16 +841,19 @@ def classify_pool(zt, keyword_map: dict, themes: list, aliases: dict, manual: di
     for row in _pool_rows(zt):
         hits, excluded_hits, invalid = assign_themes(
             row, keyword_map, themes, aliases, manual, excludes, disabled_aliases,
-            children,
+            children, ths_map,
         )
         manual_invalid.update(invalid)
         exclusions.extend(f"{row['名称']}({theme})" for theme in excluded_hits)
         for theme, (heat, _, _) in hits.items():
             theme_members[theme][row["名称"]] = member_info(row, heat)
-        if hits and any(source == "手工" for _, _, source in hits.values()):
+        sources = {source for _, _, source in hits.values()}
+        if "手工" in sources:
             source = "手工"
-        elif hits:
+        elif "概念" in sources:
             source = "概念"
+        elif "同花顺" in sources:
+            source = "同花顺"
         else:
             source = "其它"
         stock_hits.append((row, hits, source))
@@ -816,17 +909,19 @@ def history_leaders(date: str, themes: list, aliases: dict, manual: dict,
         if not rows:
             continue
         keyword_map = db_store.load_keyword_map(prev_date)
+        ths_map = db_store.load_ths_map(prev_date)
         mid_amount = _median(row["成交额"] for row in rows)
         mid_cap = _median(row["流通市值"] for row in rows)
         members_by_theme, _, _, _ = classify_pool(
             rows, keyword_map, themes, aliases, manual, excludes, disabled_aliases,
-            children,
+            children, ths_map,
         )
         stats = {
             theme: rollup(theme, members_by_theme[theme], mid_amount, mid_cap)
             for theme in themes
         }
         if children:
+            # 子板块细分保持纯东财（同花顺兜底只落到父题材）
             child_members = decompose_children(
                 rows, keyword_map, members_by_theme, children, child_aliases or {},
                 manual, excludes,
@@ -1014,6 +1109,20 @@ def compute(date: str, themes: list, config_version: str | None = None) -> dict:
             {str(row["代码"]): str(row["名称"]) for _, row in zb.iterrows()}
         )
     keyword_map = fetch_keywords_cached(date, keyword_codes, keyword_names)
+    # 同花顺只兜底「东财未归属」的标的：先做一次纯东财预分类，只抓未归属代码。
+    untagged = []
+    if themes:
+        for pool in (zt, zb if broken_ok else None):
+            if pool is None:
+                continue
+            for row in _pool_rows(pool):
+                hits, _, _ = assign_themes(
+                    row, keyword_map, themes, aliases, manual, excludes,
+                    disabled_aliases, children,
+                )
+                if not hits:
+                    untagged.append(str(row["代码"]))
+    ths_map = fetch_ths_cached(date, untagged) if untagged else {}
     prior_stats = (db_store.get_batch(date) or {}).get("stats") or {}
     broken_available = broken_ok or bool(prior_stats.get("broken_available"))
     broken_count = len(zb) if broken_ok else int(prior_stats.get("broken_count") or 0)
@@ -1021,7 +1130,7 @@ def compute(date: str, themes: list, config_version: str | None = None) -> dict:
     broken_theme_rows = (
         build_broken_theme_rows(
             broken_rows, keyword_map, themes, aliases, manual, excludes,
-            disabled_aliases, children, child_aliases,
+            disabled_aliases, children, child_aliases, ths_map,
         )
         if broken_rows is not None
         else None
@@ -1076,7 +1185,8 @@ def compute(date: str, themes: list, config_version: str | None = None) -> dict:
         return result
 
     theme_members, stock_hits, exclusions, manual_invalid = classify_pool(
-        zt, keyword_map, themes, aliases, manual, excludes, disabled_aliases, children
+        zt, keyword_map, themes, aliases, manual, excludes, disabled_aliases, children,
+        ths_map,
     )
     child_members = decompose_children(
         zt, keyword_map, theme_members, children, child_aliases, manual, excludes

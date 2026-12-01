@@ -249,6 +249,9 @@ export default function ThemeEditorModal({
                       {(data.assigned_weak || []).includes(theme) && (
                         <em className="tx-weak">弱</em>
                       )}
+                      {(data.assigned_ths || []).includes(theme) && (
+                        <em className="tx-ths">同花顺</em>
+                      )}
                     </span>
                   ))
                 : '—（当前无题材归属）'}

@@ -12,6 +12,7 @@ export interface LimitUpStock {
   concepts: ConceptTag[];
   assigned: string[];
   assigned_weak?: string[];
+  assigned_ths?: string[];
   manual: string[];
   exclude: string[];
 }

@@ -127,11 +127,13 @@ def _root_aliases(include_disabled: bool = False) -> dict:
 def _assigned_themes(
     stock: dict, themes: list[str], aliases: dict, manual: dict, excludes: dict,
     disabled_aliases: dict | None = None, children: dict | None = None,
-) -> tuple[list[str], list[str]]:
+    ths_map: dict | None = None,
+) -> tuple[list[str], list[str], list[str]]:
     """按该日期生效配置计算标的实际归属，规则与 api.analyze 一致。
 
-    返回 (归属题材, 弱归属题材)。弱归属指概念命中热度落在
+    返回 (归属题材, 弱归属题材, 同花顺兜底题材)。弱归属指概念命中热度落在
     [1/THEME_HEAT_MIN_RATIO, 1/THEME_HEAT_WEAK_RATIO) 区间；手工映射不算弱。
+    同花顺兜底仅在东财未归属且无手工映射时补一个题材（热度 0），不算弱。
     """
     children = children or {}
     code = str(stock["code"])
@@ -180,8 +182,17 @@ def _assigned_themes(
             hits[theme] = heat
             if st.is_weak_heat(heat, max_heat):
                 weak.add(theme)
+    assigned_ths: list[str] = []
+    if not valid_manual and not hits and ths_map:
+        picked = st.select_ths_theme(
+            st.ths_concepts_for(ths_map, code), themes, aliases, excluded
+        )
+        if picked:
+            theme, _matched = picked
+            hits[theme] = 0
+            assigned_ths.append(theme)
     ordered = [theme for theme, _ in sorted(hits.items(), key=lambda item: -item[1])]
-    return ordered, [theme for theme in ordered if theme in weak]
+    return ordered, [theme for theme in ordered if theme in weak], assigned_ths
 
 
 def _assigned_children(
@@ -293,11 +304,13 @@ def limit_up_payload(date: str | None) -> dict:
     active = st.active_children(parents, aliases, version_flags)
     theme_list = list(effective)
     snapshots, create_snapshot, root_updated = _propagation_targets(target)
+    ths_map = db_store.load_ths_map(target)
 
     items = []
     for stock in stocks:
-        assigned, assigned_weak = _assigned_themes(
+        assigned, assigned_weak, assigned_ths = _assigned_themes(
             stock, theme_list, effective, manual, excludes, disabled_aliases, active,
+            ths_map,
         )
         items.append(
             {
@@ -306,6 +319,7 @@ def limit_up_payload(date: str | None) -> dict:
                 "exclude": _strongest_theme().themes_for(stock["code"], stock["name"], excludes),
                 "assigned": assigned,
                 "assigned_weak": assigned_weak,
+                "assigned_ths": assigned_ths,
             }
         )
 
@@ -350,10 +364,12 @@ def stock_theme_payload(code: str | None, name: str | None, date: str | None) ->
     active = st.active_children(parents, aliases, version_flags)
     assigned: list[str] = []
     assigned_weak: list[str] = []
+    assigned_ths: list[str] = []
     assigned_children: list[str] = []
     if stock:
-        assigned, assigned_weak = _assigned_themes(
-            stock, list(effective), effective, manual, excludes, disabled_aliases, active
+        assigned, assigned_weak, assigned_ths = _assigned_themes(
+            stock, list(effective), effective, manual, excludes, disabled_aliases, active,
+            db_store.load_ths_map(target),
         )
         assigned_children = _assigned_children(
             stock, active, st.child_alias_map(aliases, active), manual, excludes, assigned
@@ -381,6 +397,7 @@ def stock_theme_payload(code: str | None, name: str | None, date: str | None) ->
         "exclude": exclude_themes,
         "assigned": assigned,
         "assigned_weak": assigned_weak,
+        "assigned_ths": assigned_ths,
         "assigned_children": assigned_children,
         "concepts": stock["concepts"] if stock else [],
     }

@@ -187,6 +187,8 @@ export interface BrokenStock {
   name: string;
   break_count: number;
   change_pct?: number | null;
+  ths?: boolean;
+  manual?: boolean;
 }
 
 export interface RankingRow {
@@ -205,6 +207,8 @@ export interface RankingRow {
   成分股?: string;
   强势股?: StrongStock[];
   弱归属?: string[];
+  同花顺归属?: string[];
+  手工归属?: string[];
   炸板数?: number;
   炸板率?: number | string | null;
   炸板股?: BrokenStock[];
@@ -355,6 +359,7 @@ export interface ThemeConfigPayload {
   exclude?: string[];
   assigned?: string[];
   assigned_weak?: string[];
+  assigned_ths?: string[];
   assigned_children?: string[];
   concepts?: Array<{ name: string; heat: number }>;
   themes?: string[];

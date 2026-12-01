@@ -1597,6 +1597,21 @@ def save_pool_cache(date: str, kind: str, payload: dict) -> bool:
     return True
 
 
+def load_ths_map(date: str) -> dict:
+    """当日同花顺概念缓存：{code: [概念名]}；无缓存或表缺失返回 {}。"""
+    payload = load_pool_cache(date, "ths")
+    if not payload:
+        return {}
+    concepts = payload.get("concepts")
+    if not isinstance(concepts, dict):
+        return {}
+    return {
+        str(code): [str(name) for name in names if name]
+        for code, names in concepts.items()
+        if isinstance(names, list)
+    }
+
+
 def cleanup_pool_cache(before_date: str) -> int:
     try:
         with transaction() as cur:

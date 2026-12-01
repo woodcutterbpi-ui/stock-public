@@ -1104,7 +1104,7 @@ def apply_strong_stocks(rows: list, recent: dict, overrides: dict,
         row["强势股"] = [item for item in items if item["added_date"] >= oldest]
 
 
-def load_dataset(date: str) -> tuple[list, dict, str, list, dict]:
+def load_dataset(date: str) -> tuple[list, dict, str, list, dict, dict]:
     stocks = db_store.load_stock_rows(date)
     if not stocks:
         raise FileNotFoundError(date)
@@ -1114,7 +1114,8 @@ def load_dataset(date: str) -> tuple[list, dict, str, list, dict]:
     keyword_map = db_store.load_keyword_map(date)
     broken_stocks = db_store.load_broken_stock_rows(date)
     broken_keyword_map = db_store.load_broken_keyword_map(date)
-    return stocks, keyword_map, "MySQL", broken_stocks, broken_keyword_map
+    ths_map = db_store.load_ths_map(date)
+    return stocks, keyword_map, "MySQL", broken_stocks, broken_keyword_map, ths_map
 
 
 def member_from_row(row: dict, heat: int) -> dict:
@@ -1158,7 +1159,8 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
             broken_keyword_map: dict | None = None,
             role_overrides: dict | None = None,
             children: dict | None = None,
-            child_aliases: dict | None = None) -> dict:
+            child_aliases: dict | None = None,
+            ths_map: dict | None = None) -> dict:
     children = children or {}
     child_aliases = child_aliases or {}
     mid_amount = median(to_float(row["成交额"]) for row in stocks)
@@ -1166,7 +1168,10 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
 
     theme_members = {theme: {} for theme in themes}
     weak_members = {theme: set() for theme in themes}
+    ths_members = {theme: set() for theme in themes}
+    manual_members = {theme: set() for theme in themes}
     child_members = {child: {} for child in children}
+    child_manual_members = {child: set() for child in children}
     assigned_codes = set()
     for row in stocks:
         code = str(row["代码"])
@@ -1196,6 +1201,7 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
                 heat = sum(heat_map[concept] for concept in matched)
                 hits[theme] = heat
                 theme_members[theme][name] = member_from_row(row, heat)
+                manual_members[theme].add(name)
         else:
             matched_themes = []
             for theme in themes:
@@ -1214,12 +1220,24 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
                 theme_members[theme][name] = member_from_row(row, heat)
                 if st.is_weak_heat(heat, max_heat):
                     weak_members[theme].add(name)
+            # 同花顺兜底：东财未归属且无手工映射时只补一个题材（热度 0，不算弱）。
+            if not hits and ths_map:
+                picked = st.select_ths_theme(
+                    st.ths_concepts_for(ths_map, code), themes, aliases, excluded
+                )
+                if picked:
+                    theme, _matched = picked
+                    hits[theme] = 0
+                    theme_members[theme][name] = member_from_row(row, 0)
+                    ths_members[theme].add(name)
 
         for child, heat in _child_hits(
             row, kw, heat_map, hits, children, child_aliases, set(assigned),
             excluded_all,
         ).items():
             child_members[child][name] = member_from_row(row, heat)
+            if child in assigned:
+                child_manual_members[child].add(name)
 
         if hits:
             assigned_codes.add(code)
@@ -1231,13 +1249,15 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
         broken_kw = (broken_keyword_map or {}).get(str(row["代码"]), [])
         hits, _, _ = st.assign_themes(
             row, broken_keyword_map or {}, themes, aliases, manual, excludes,
-            disabled_aliases, children,
+            disabled_aliases, children, ths_map,
         )
         entry = {
             "code": str(row["代码"]),
             "name": row["名称"],
             "break_count": to_int(row.get("炸板次数"), 0),
             "change_pct": to_optional_float(row.get("涨跌幅")),
+            "ths": any(source == "同花顺" for _, _, source in hits.values()),
+            "manual": any(source == "手工" for _, _, source in hits.values()),
         }
         if hits:
             for theme in hits:
@@ -1255,10 +1275,14 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
     stats = [st.rollup(theme, theme_members[theme], mid_amount, mid_cap) for theme in themes]
     for stat in stats:
         stat["weak"] = sorted(weak_members.get(stat["theme"], ()))
+        stat["ths"] = sorted(ths_members.get(stat["theme"], ()))
+        stat["manual"] = sorted(manual_members.get(stat["theme"], ()))
     child_stats = [
         st.rollup(child, members, mid_amount, mid_cap)
         for child, members in child_members.items()
     ]
+    for stat in child_stats:
+        stat["manual"] = sorted(child_manual_members.get(stat["theme"], ()))
     if role_overrides:
         for stat in stats + child_stats:
             override = role_overrides.get(stat["theme"])
@@ -1312,6 +1336,8 @@ def stat_fields(stat: dict, history: dict, yesterday: dict,
         "标记": [],
         "强势股": stat.get("strong", []),
         "弱归属": stat.get("weak", []),
+        "同花顺归属": stat.get("ths", []),
+        "手工归属": stat.get("manual", []),
         "成分股": "、".join(
             f"{name}({member['board']}板)"
             for name, member in sorted(
@@ -1450,9 +1476,9 @@ def get_theme_ranking(
     explicit = selection["explicit"]
 
     try:
-        stocks, keyword_map, source_name, broken_stocks, broken_keyword_map = load_dataset(
-            target_date
-        )
+        (
+            stocks, keyword_map, source_name, broken_stocks, broken_keyword_map, ths_map
+        ) = load_dataset(target_date)
     except FileNotFoundError as exc:
         raise HTTPException(
             status_code=404,
@@ -1469,7 +1495,7 @@ def get_theme_ranking(
         stocks, keyword_map, theme_list, aliases, manual, excludes, history, yesterday,
         disabled_aliases, broken_stocks, broken_keyword_map,
         role_overrides=role_overrides,
-        children=children, child_aliases=child_aliases,
+        children=children, child_aliases=child_aliases, ths_map=ths_map,
     )
     ranking_rows = analysis["ranking_rows"]
     if explicit:
@@ -1554,7 +1580,7 @@ def _analyzed_theme(target_date: str, theme: str) -> tuple[dict, dict]:
             status_code=404, detail=f"{target_date} 没有启用中的题材 {theme}"
         )
     try:
-        stocks, keyword_map, _, _, _ = load_dataset(target_date)
+        stocks, keyword_map, _, _, _, ths_map = load_dataset(target_date)
     except FileNotFoundError as exc:
         raise HTTPException(
             status_code=404, detail=f"未找到 {target_date} 的涨停数据"
@@ -1575,6 +1601,7 @@ def _analyzed_theme(target_date: str, theme: str) -> tuple[dict, dict]:
             child: selection["child_aliases"].get(child, [])
             for child in child_scope
         },
+        ths_map=ths_map,
     )
     candidates = analysis["child_stats"] if is_child else analysis["stats"]
     stat = next((item for item in candidates if item["theme"] == theme), None)

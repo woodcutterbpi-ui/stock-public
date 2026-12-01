@@ -50,11 +50,11 @@ def _number(value) -> float | None:
     return number
 
 
-def _ths_page(code: str, page: str) -> BeautifulSoup:
+def _ths_page(code: str, page: str, timeout: float | None = None) -> BeautifulSoup:
     response = requests.get(
         f"https://basic.10jqka.com.cn/{code}/{page}.html",
         headers={"User-Agent": UA, "Referer": "https://basic.10jqka.com.cn/"},
-        timeout=UPSTREAM_TIMEOUT,
+        timeout=timeout or UPSTREAM_TIMEOUT,
     )
     response.raise_for_status()
     text = response.content.decode("gbk", errors="replace")
@@ -89,8 +89,8 @@ def _fetch_company(code: str) -> dict:
     }
 
 
-def _fetch_concepts(code: str) -> list[dict]:
-    soup = _ths_page(code, "concept")
+def _fetch_concepts(code: str, timeout: float | None = None) -> list[dict]:
+    soup = _ths_page(code, "concept", timeout=timeout)
     table = soup.find("table", class_="gnContent")
     if table is None:
         return []

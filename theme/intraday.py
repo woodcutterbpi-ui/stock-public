@@ -257,12 +257,12 @@ def load_rules(trade_date: str):
 
 
 def theme_map_for(pool, keyword_map, themes, aliases, manual, excludes,
-                  disabled_aliases, children=None):
+                  disabled_aliases, children=None, ths_map=None):
     result = {}
     for _, row in pool.iterrows():
         hits, _, _ = st.assign_themes(
             row, keyword_map, themes, aliases, manual, excludes, disabled_aliases,
-            children,
+            children, ths_map,
         )
         if hits:
             result[_code(row["代码"])] = {
@@ -547,12 +547,25 @@ def process_pools(zt, zb, prev, trade_date: str, snapshot_ts, now: datetime,
     codes = {_code(row["代码"]) for _, row in zt.iterrows()}
     codes |= {_code(row["代码"]) for _, row in zb.iterrows()}
     keyword_map = keywords_for(trade_date, codes)
+    # 同花顺只给东财未归属的标的兜底：先纯东财预分类，只抓未归属代码。
+    untagged = []
+    for pool in (zt, zb):
+        for _, row in pool.iterrows():
+            hits, _, _ = st.assign_themes(
+                row, keyword_map, themes, aliases, manual, excludes,
+                disabled_aliases, children,
+            )
+            if not hits:
+                untagged.append(_code(row["代码"]))
+    ths_map = st.fetch_ths_cached(trade_date, untagged) if untagged else {}
 
     zt_themes = theme_map_for(
-        zt, keyword_map, themes, aliases, manual, excludes, disabled_aliases, children
+        zt, keyword_map, themes, aliases, manual, excludes, disabled_aliases, children,
+        ths_map,
     )
     zb_themes = theme_map_for(
-        zb, keyword_map, themes, aliases, manual, excludes, disabled_aliases, children
+        zb, keyword_map, themes, aliases, manual, excludes, disabled_aliases, children,
+        ths_map,
     )
 
     prev_date = db_store.previous_trade_date(trade_date)

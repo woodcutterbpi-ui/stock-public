@@ -58,16 +58,22 @@ function StockTags({
   variant,
   marks,
   weak,
+  ths,
+  manual,
   onOpenStock,
 }: {
   raw: unknown;
   variant: 'leader' | 'normal' | 'other';
   marks: StockMarksIndex;
   weak?: string[];
+  ths?: string[];
+  manual?: string[];
   onOpenStock: StockOpenHandler;
 }) {
   const items = parseStockList(raw);
   const weakSet = new Set(weak || []);
+  const thsSet = new Set(ths || []);
+  const manualSet = new Set(manual || []);
   if (items.length === 0) {
     return (
       <span className={variant === 'other' ? 'role-empty role-empty--other' : 'role-empty'}>—</span>
@@ -92,9 +98,19 @@ function StockTags({
             >
               {item.name}
             </span>
+            {variant !== 'other' && manualSet.has(item.name) && (
+              <em className="stock-manual" title="手工指定归属">
+                手工
+              </em>
+            )}
             {variant !== 'other' && weakSet.has(item.name) && (
               <em className="stock-weak" title="题材归因较弱（热度区间 1/10–1/5）">
                 弱
+              </em>
+            )}
+            {variant !== 'other' && thsSet.has(item.name) && (
+              <em className="stock-ths" title="同花顺兜底归属（东财无题材）">
+                同花顺
               </em>
             )}
             {item.board !== null && (
@@ -243,6 +259,16 @@ function BrokenTags({
               >
                 {item.name}
               </span>
+              {item.manual && (
+                <em className="stock-manual" title="手工指定归属">
+                  手工
+                </em>
+              )}
+              {item.ths && (
+                <em className="stock-ths" title="同花顺兜底归属（东财无题材）">
+                  同花顺
+                </em>
+              )}
               <span className={`stock-change change--${changeClass(Number.isFinite(change) ? change : null)}`}>
                 {changeText(Number.isFinite(change) ? change : null)}
               </span>
@@ -421,6 +447,8 @@ function ThemeRow({
           variant={isOther ? 'other' : 'leader'}
           marks={marks}
           weak={row['弱归属']}
+          ths={row['同花顺归属']}
+          manual={row['手工归属']}
           onOpenStock={onOpenStock}
         />
       </div>
@@ -436,6 +464,8 @@ function ThemeRow({
           variant={isOther ? 'other' : 'normal'}
           marks={marks}
           weak={row['弱归属']}
+          ths={row['同花顺归属']}
+          manual={row['手工归属']}
           onOpenStock={onOpenStock}
         />
       </div>
@@ -445,6 +475,8 @@ function ThemeRow({
           variant={isOther ? 'other' : 'normal'}
           marks={marks}
           weak={row['弱归属']}
+          ths={row['同花顺归属']}
+          manual={row['手工归属']}
           onOpenStock={onOpenStock}
         />
       </div>

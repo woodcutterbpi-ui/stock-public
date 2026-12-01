@@ -223,14 +223,17 @@ def _recompute(date: str) -> dict:
     # 允许空配置：所有个股归入「其它」，用于清除官方配置后刷新洞察页
     themes = list(aliases)
 
+    # 读时重算只读当日同花顺缓存（不抓取）；无缓存即纯东财。
+    ths_map = db_store.load_ths_map(date)
     theme_members, stock_hits, _, _ = st.classify_pool(
-        zt, keyword_map, themes, aliases, manual, excludes, disabled_aliases, children
+        zt, keyword_map, themes, aliases, manual, excludes, disabled_aliases, children,
+        ths_map,
     )
     broken_theme_rows = st.build_broken_theme_rows(
         db_store.load_broken_stock_rows(date),
         db_store.load_broken_keyword_map(date),
         themes, aliases, manual, excludes, disabled_aliases, children,
-        st.child_alias_map(raw_aliases, children),
+        st.child_alias_map(raw_aliases, children), ths_map,
     )
     mid_amount = float(zt["成交额"].median())
     mid_cap = float(zt["流通市值"].median())
