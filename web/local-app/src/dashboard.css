@@ -460,12 +460,12 @@
       margin-left: 3px; padding: 0 3px; border-radius: 3px;
       background: #fff2e0; color: #b26a00; font-size: 9px; font-style: normal;
     }.dash-page .role-edit-btn {
-      padding: 1px 6px;
-      border: 1px solid #e2e8f1; border-radius: 8px;
-      background: #fff; color: #5b7db1;
-      font-family: inherit; font-size: 10px; line-height: 16px;
+      padding: 3px 12px;
+      border: 1px solid #4a7fd0; border-radius: 10px;
+      background: #eef4ff; color: #2f5f9e;
+      font-family: inherit; font-size: 12px; font-weight: 600; line-height: 20px;
       cursor: pointer;
-    }.dash-page .role-edit-btn:hover { border-color: #b9ccec; background: #f2f7ff; color: #2f5f9e; }.dash-page .wl-modal-panel.role-modal-panel { width: min(1380px, calc(100vw - 48px)); }.dash-page .role-board {
+    }.dash-page .role-edit-btn:hover { border-color: #2f5f9e; background: #2f5f9e; color: #fff; }.dash-page .wl-modal-panel.role-modal-panel { width: min(1380px, calc(100vw - 48px)); }.dash-page .role-board {
       display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 10px; min-height: 0;
     }.dash-page .role-col {

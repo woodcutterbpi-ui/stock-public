@@ -1073,12 +1073,15 @@ def enrich_strong_changes(target_date: str, rows: list) -> None:
 
 def apply_strong_stocks(rows: list, recent: dict, overrides: dict,
                         target_date: str) -> None:
-    """强势股列展示最近三日添加的标的（按首次添加日期过滤）。
+    """强势股列展示最近七日添加的标的（按首次添加日期过滤）。
 
     目标日存在人工调整时以该列表为准（空列表即显式清空），否则沿用窗口内
     最近一次保存的快照；早于窗口起点的添加不再展示。
     """
-    oldest = (db_store.recent_trade_dates(target_date, 3) or [target_date])[-1]
+    oldest = (
+        db_store.recent_trade_dates(target_date, db_store.STRONG_STOCK_DAYS)
+        or [target_date]
+    )[-1]
     for row in rows:
         theme = row.get("题材")
         override = overrides.get(theme)
@@ -1603,7 +1606,7 @@ def theme_role_state(target_date: str, theme: str) -> dict:
         "editable": target_date == latest,
         "editable_date": latest,
         "overridden": stat["theme"] in overrides,
-        "limits": {"leaders": theme_roles.MAX_LEADERS, "mids": theme_roles.MAX_MIDS},
+        "limits": {"leaders": theme_roles.MAX_LEADERS, "mids": None},
         "leaders": entries(stat["leaders"]),
         "mids": entries(stat["mids"]),
         "followers": entries(stat["followers"]),

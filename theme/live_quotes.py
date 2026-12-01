@@ -85,7 +85,9 @@ def _tracked_codes() -> list[str]:
             codes.update(
                 str(row.get("代码") or "") for row in db_store.load_stock_rows(date)
             )
-            for items in (db_store.load_recent_strong_stocks(date, 3) or {}).values():
+            for items in (
+                db_store.load_recent_strong_stocks(date, db_store.STRONG_STOCK_DAYS) or {}
+            ).values():
                 codes.update(str(item.get("code") or "") for item in items or [])
     except Exception:  # noqa: BLE001 - 数据库抖动时只保留自选
         pass

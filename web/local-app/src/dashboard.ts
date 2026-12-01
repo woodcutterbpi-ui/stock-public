@@ -372,7 +372,7 @@ export interface RoleItem {
 
 export interface RoleLimits {
   leaders: number;
-  mids: number;
+  mids?: number | null; // null/undefined 表示中军不限额
 }
 
 export interface ThemeRolesPayload {

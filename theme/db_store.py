@@ -1128,7 +1128,10 @@ def replace_strong_stocks(date: str, theme: str, items: list[dict]) -> None:
             )
 
 
-def load_recent_strong_stocks(date: str, days: int = 3) -> dict:
+STRONG_STOCK_DAYS = 7  # 强势股列展示最近 7 个交易日内新增的标的
+
+
+def load_recent_strong_stocks(date: str, days: int = STRONG_STOCK_DAYS) -> dict:
     """最近 days 个交易日内最新一次保存的强势股，按题材分组。
 
     每个题材取窗口内最新 trade_date 的快照（无保存则沿用窗口内上一次快照），

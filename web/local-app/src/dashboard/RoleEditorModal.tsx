@@ -106,7 +106,7 @@ export default function RoleEditorModal({
     });
   }, [marks, open, data]);
 
-  const limits = data?.limits || { leaders: 3, mids: 3 };
+  const limits = data?.limits || { leaders: 3 };
   const readOnly = Boolean(data && data.editable === false);
   const busy = loading || saving || !data || readOnly;
 
@@ -135,10 +135,9 @@ export default function RoleEditorModal({
       }
     }
     if (!foundRole || foundIndex < 0) return;
-    const cap =
-      targetRole === 'leader' ? limits.leaders : targetRole === 'mid' ? limits.mids : Infinity;
+    const cap = targetRole === 'leader' ? limits.leaders : Infinity;
     if (targetRole !== foundRole && columns[targetRole].length >= cap) {
-      setError(`${targetRole === 'leader' ? '龙头' : '中军'}最多 ${cap} 只`);
+      setError(`龙头最多 ${cap} 只`);
       dragRef.current = '';
       setDragging('');
       return;
@@ -216,8 +215,8 @@ export default function RoleEditorModal({
     if (busy) return;
     const leaders = columns.leader.map((item) => item.name);
     const mids = columns.mid.map((item) => item.name);
-    if (leaders.length > limits.leaders || mids.length > limits.mids) {
-      setError(`龙头最多 ${limits.leaders} 只、中军最多 ${limits.mids} 只`);
+    if (leaders.length > limits.leaders) {
+      setError(`龙头最多 ${limits.leaders} 只`);
       return;
     }
     const marked: string[] = [];
@@ -407,7 +406,7 @@ export default function RoleEditorModal({
                 龙头 <strong>{columns.leader.length}</strong> / {limits.leaders}
               </span>
               <span>
-                中军 <strong>{columns.mid.length}</strong> / {limits.mids}
+                中军 <strong>{columns.mid.length}</strong>
               </span>
               <span>
                 跟风 <strong>{columns.follower.length}</strong>

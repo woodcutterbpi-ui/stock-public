@@ -494,7 +494,7 @@ const TABLE_HEAD = (
     </div>
     <div className="th th--strong">
       <span className="th-title">强势股</span>
-      <span className="th-sub">近三日添加 · 非涨停也可</span>
+      <span className="th-sub">近七日添加 · 非涨停也可</span>
     </div>
     <div className="th th--broken">
       <span className="th-title">炸板</span>

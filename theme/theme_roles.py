@@ -15,7 +15,6 @@ import strongest_theme as st
 
 KEY_PREFIX = "theme_role_override:"
 MAX_LEADERS = st.LEADER_MAX_COUNT
-MAX_MIDS = st.MID_MAX_COUNT
 MAX_STRONG = 20
 
 _WRITE_LOCK = threading.Lock()
@@ -106,7 +105,7 @@ def load_overrides(date: str) -> dict:
             continue
         result[str(theme)] = {
             "leaders": _clean_names(item.get("leaders"))[:MAX_LEADERS],
-            "mids": _clean_names(item.get("mids"))[:MAX_MIDS],
+            "mids": _clean_names(item.get("mids")),
             "strong": _clean_strong(item.get("strong")),
         }
     return result
@@ -123,7 +122,7 @@ def apply_override(stat: dict, override: dict) -> None:
         name
         for name in override.get("mids", [])
         if name in members and name not in leader_set
-    ][:MAX_MIDS]
+    ]
     mid_set = set(mids)
     followers = [name for name in members if name not in leader_set and name not in mid_set]
     followers.sort(key=lambda name: (-members[name]["board"], -members[name]["amount"]))
@@ -185,8 +184,6 @@ def save_override(date: str, theme: str, leaders, mids, marked, strong,
     strong_items = _resolve_strong(strong)
     if len(leader_names) > MAX_LEADERS:
         raise ValueError(f"龙头最多 {MAX_LEADERS} 只")
-    if len(mid_names) > MAX_MIDS:
-        raise ValueError(f"中军最多 {MAX_MIDS} 只")
     overlap = set(leader_names) & set(mid_names)
     if overlap:
         raise ValueError("同一只股票不能同时是龙头和中军：" + "、".join(sorted(overlap)))
@@ -215,7 +212,7 @@ def save_override(date: str, theme: str, leaders, mids, marked, strong,
     }
 
 
-def backfill_strong_stocks(date: str | None = None, days: int = 3) -> dict:
+def backfill_strong_stocks(date: str | None = None, days: int = db_store.STRONG_STOCK_DAYS) -> dict:
     """把已有调整 JSON 回填到 daily_theme_strong_stock（按旧→新保留首次添加日期）。"""
     target = date or db_store.latest_trade_date()
     if not target:
@@ -239,7 +236,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="题材强势股明细维护")
     parser.add_argument("command", choices=["backfill-strong"])
     parser.add_argument("--date", help="目标交易日，默认最新交易日")
-    parser.add_argument("--days", type=int, default=3, help="回填窗口（交易日数）")
+    parser.add_argument(
+        "--days", type=int, default=db_store.STRONG_STOCK_DAYS, help="回填窗口（交易日数）"
+    )
     args = parser.parse_args()
     print(
         json.dumps(
