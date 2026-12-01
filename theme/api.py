@@ -487,6 +487,7 @@ def get_theme_config(
 
 class PullTokenRequest(BaseModel):
     phone: str = ""
+    token: str = ""
 
 
 @app.get("/api/theme-config/pull-token")
@@ -499,7 +500,13 @@ def get_pull_token_status(_admin: dict = Depends(require_admin)):
 def request_pull_token(
     payload: PullTokenRequest, _admin: dict = Depends(require_admin)
 ):
-    """向官方申请拉取令牌并保存在本机；响应只含脱敏状态。"""
+    """保存粘贴的拉取令牌，或向官方按手机号申请；响应只含脱敏状态。"""
+    token = (payload.token or "").strip()
+    if token:
+        try:
+            return official_config.save_token(token)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not official_config.token_endpoint_url():
         raise HTTPException(
             status_code=503,

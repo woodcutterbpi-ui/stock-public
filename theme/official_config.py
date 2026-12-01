@@ -25,6 +25,7 @@ EXPORT_PATH = "/api/ops/config-share/export"
 TOKEN_PATH = "/api/ops/config-share/token"
 PULL_TOKEN_ENV = "OPS_CONFIG_PULL_TOKEN"
 PHONE_RE = re.compile(r"^1[3-9]\d{9}$")
+PULL_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,256}$")
 
 
 def _stored_entry() -> dict | None:
@@ -138,6 +139,15 @@ def apply_token(phone) -> dict:
         phone_masked=str(payload.get("phone_masked") or ""),
         created_at=str(payload.get("created_at") or ""),
     )
+    return token_status()
+
+
+def save_token(token) -> dict:
+    """保存管理员从小程序复制的拉取令牌；不向官方申请，不回传令牌全文。"""
+    cleaned = str(token or "").strip()
+    if not PULL_TOKEN_RE.fullmatch(cleaned):
+        raise ValueError("TOKEN 格式不正确")
+    pull_token_store.save(cleaned)
     return token_status()
 
 
