@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, App as AntdApp, Button, Input, Modal, Spin } from 'antd';
+import type { InputRef } from 'antd';
 import { formatDate } from '../api';
 import {
   fetchThemeRoles,
@@ -47,6 +48,7 @@ export default function RoleEditorModal({
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
   const [strongInput, setStrongInput] = useState('');
+  const strongInputRef = useRef<InputRef>(null);
   const markedNamesRef = useRef<Record<string, true>>({});
   const marksDirtyRef = useRef(false);
   const dragRef = useRef('');
@@ -189,30 +191,55 @@ export default function RoleEditorModal({
   const addStrong = async () => {
     const text = strongInput.trim();
     if (!text || busy || adding) return;
+    const tokens = text
+      .split(/[,，、\s]+/)
+      .map((token) => token.trim())
+      .filter(Boolean);
+    if (!tokens.length) return;
     setAdding(true);
     setError('');
+    const added: Array<{ code: string; name: string }> = [];
+    const failed: string[] = [];
     try {
-      const symbol = await resolveStockSymbol(apiBase, text);
-      if (columns.strong.some((item) => item.code === symbol.code)) {
-        throw new Error('该标的已在强势股中');
+      for (const token of tokens) {
+        try {
+          const symbol = await resolveStockSymbol(apiBase, token);
+          const code = symbol.code;
+          const duplicated =
+            columns.strong.some((item) => item.code === code) ||
+            added.some((item) => item.code === code);
+          if (duplicated) {
+            failed.push(`${token}（已在强势股中）`);
+            continue;
+          }
+          added.push({ code, name: symbol.name || code });
+        } catch (err) {
+          failed.push(`${token}（${errorText(err)}）`);
+        }
       }
-      setColumns((prev) => ({
-        ...prev,
-        strong: [
-          ...prev.strong,
-          { code: symbol.code, name: symbol.name || symbol.code },
-        ],
-      }));
-      setStrongInput('');
-    } catch (err) {
-      setError(errorText(err));
+      if (added.length) {
+        setColumns((prev) => ({
+          ...prev,
+          strong: [
+            ...prev.strong,
+            ...added.filter(
+              (item) => !prev.strong.some((row) => row.code === item.code),
+            ),
+          ],
+        }));
+        setStrongInput('');
+      }
+      if (failed.length) {
+        setError(`以下标的未添加：${failed.join('；')}`);
+      }
+      strongInputRef.current?.focus();
     } finally {
       setAdding(false);
     }
   };
 
   const save = async () => {
-    if (busy) return;
+    if (busy || adding) return;
     const leaders = columns.leader.map((item) => item.name);
     const mids = columns.mid.map((item) => item.name);
     if (leaders.length > limits.leaders) {
@@ -372,7 +399,7 @@ export default function RoleEditorModal({
       okText="保存"
       cancelText="取消"
       confirmLoading={saving}
-      okButtonProps={{ disabled: busy }}
+      okButtonProps={{ disabled: busy || adding }}
       width={1380}
       getContainer={false}
       maskClosable={!saving}
@@ -450,12 +477,13 @@ export default function RoleEditorModal({
             <div className="strong-add">
               <Input
                 className="wl-input"
+                ref={strongInputRef}
                 value={strongInput}
                 onChange={(event) => setStrongInput(event.target.value)}
                 onPressEnter={() => void addStrong()}
-                maxLength={32}
-                placeholder="名称或 6 位代码"
-                disabled={busy || adding}
+                maxLength={256}
+                placeholder="名称或 6 位代码，可逗号分隔多个"
+                disabled={busy}
               />
               <Button
                 onClick={() => void addStrong()}

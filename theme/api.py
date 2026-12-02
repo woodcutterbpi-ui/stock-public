@@ -1078,37 +1078,41 @@ def enrich_strong_changes(target_date: str, rows: list) -> None:
         item["change_pct"] = changes.get(str(item["code"]))
 
 
-def apply_strong_stocks(rows: list, recent: dict, overrides: dict,
-                        target_date: str) -> None:
-    """强势股列展示最近七日添加的标的（按首次添加日期过滤）。
-
-    目标日存在人工调整时以该列表为准（空列表即显式清空），否则沿用窗口内
-    最近一次保存的快照；早于窗口起点的添加不再展示。
-    """
+def effective_strong_items(theme: str, recent: dict, overrides: dict,
+                           target_date: str) -> list[dict]:
+    """题材的强势股展示列表：人工调整优先（空列表即显式清空），否则沿用窗口内
+    最近一次保存的快照；早于窗口起点（最近七日）的添加不再展示。"""
     oldest = (
         db_store.recent_trade_dates(target_date, db_store.STRONG_STOCK_DAYS)
         or [target_date]
     )[-1]
-    for row in rows:
-        theme = row.get("题材")
-        override = overrides.get(theme)
-        if override is not None:
-            added = {
-                item["code"]: item["added_date"]
-                for item in recent.get(theme, [])
+    override = overrides.get(theme)
+    if override is not None:
+        added = {
+            item["code"]: item["added_date"]
+            for item in recent.get(theme, [])
+        }
+        items = [
+            {
+                "code": str(item.get("code") or ""),
+                "name": item.get("name") or str(item.get("code") or ""),
+                "added_date": added.get(str(item.get("code") or ""), target_date),
             }
-            items = [
-                {
-                    "code": str(item.get("code") or ""),
-                    "name": item.get("name") or str(item.get("code") or ""),
-                    "added_date": added.get(str(item.get("code") or ""), target_date),
-                }
-                for item in override.get("strong", [])
-                if item.get("code")
-            ]
-        else:
-            items = [dict(item) for item in recent.get(theme, [])]
-        row["强势股"] = [item for item in items if item["added_date"] >= oldest]
+            for item in override.get("strong", [])
+            if item.get("code")
+        ]
+    else:
+        items = [dict(item) for item in recent.get(theme, [])]
+    return [item for item in items if item["added_date"] >= oldest]
+
+
+def apply_strong_stocks(rows: list, recent: dict, overrides: dict,
+                        target_date: str) -> None:
+    """强势股列展示最近七日添加的标的（口径见 effective_strong_items）。"""
+    for row in rows:
+        row["强势股"] = effective_strong_items(
+            row.get("题材"), recent, overrides, target_date
+        )
 
 
 def load_dataset(date: str) -> tuple[list, dict, str, list, dict, dict]:
@@ -1645,7 +1649,12 @@ def theme_role_state(target_date: str, theme: str) -> dict:
         "mids": entries(stat["mids"]),
         "followers": entries(stat["followers"]),
         "marked": theme_roles.starred_members(stat),
-        "strong": stat.get("strong", []),
+        "strong": effective_strong_items(
+            stat["theme"],
+            db_store.load_recent_strong_stocks(target_date),
+            overrides,
+            target_date,
+        ),
     }
 
 
