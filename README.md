@@ -143,7 +143,7 @@ npm run build
 
 设置 `TICKFLOW_CONFIG_REPORT=0`（也接受 `false` / `off` / `no`）可关闭单个实例上报；地址为空时不产生任何外发请求，启动日志会提示「未配置官方运营地址」。
 
-> 私有部署另提供题材配置导出接口（请求头 `X-Pull-Token`）：public 实例可在管理端「配置管理 → 同步官方题材配置」弹窗按手机号在线申请令牌，官方即时签发并保存在本机，此后按钮与 `python3 theme/pull_shared_config.py`（只写根配置）自动复用；也可继续用 `OPS_CONFIG_PULL_TOKEN` 环境变量或 `--token` 覆盖。令牌缺失或错误返回 401。完整说明、字段清单与代价见 [`docs/ops-telemetry.md`](docs/ops-telemetry.md)。
+> 私有部署另提供题材配置导出接口（请求头 `X-Pull-Token`）：public 实例可在管理端「配置管理 → 同步官方配置」弹窗获取令牌——**默认粘贴 TOKEN**（用微信扫描弹窗内的官方小程序码，进入小程序点击「我的TOKEN」复制），也可切换到「手机号申请」在线申请；令牌由官方即时签发并保存在本机，此后按钮与 `python3 theme/pull_shared_config.py`（只写根配置）自动复用；也可继续用 `OPS_CONFIG_PULL_TOKEN` 环境变量或 `--token` 覆盖。令牌缺失或错误返回 401。完整说明、字段清单与代价见 [`docs/ops-telemetry.md`](docs/ops-telemetry.md)。
 
 ## 目录结构
 

@@ -1,5 +1,14 @@
 import { useState } from 'react';
-import { Alert, App as AntdApp, Button, Checkbox, Divider, Input, Modal, Spin } from 'antd';
+import {
+  Alert,
+  App as AntdApp,
+  Button,
+  Checkbox,
+  Input,
+  Modal,
+  Segmented,
+  Spin,
+} from 'antd';
 import { formatDate, requestJson } from './api';
 
 interface Props {
@@ -46,6 +55,8 @@ export default function OfficialSyncControls({ apiBase, markRecompute, onChanged
   const [pullLoading, setPullLoading] = useState(false);
   const [pullPhone, setPullPhone] = useState('');
   const [pullTokenInput, setPullTokenInput] = useState('');
+  const [pullMode, setPullMode] = useState<'token' | 'phone'>('token');
+  const [qrError, setQrError] = useState(false);
   const [pullConsent, setPullConsent] = useState(false);
   const [pullReissue, setPullReissue] = useState(false);
   const [pullError, setPullError] = useState('');
@@ -102,6 +113,8 @@ export default function OfficialSyncControls({ apiBase, markRecompute, onChanged
     setPullStatus(null);
     setPullPhone('');
     setPullTokenInput('');
+    setPullMode('token');
+    setQrError(false);
     setPullConsent(false);
     setPullReissue(false);
     setPullError('');
@@ -286,48 +299,81 @@ export default function OfficialSyncControls({ apiBase, markRecompute, onChanged
               />
             ) : (
               <>
-                <div style={{ color: 'rgba(0, 0, 0, 0.65)', marginBottom: 8 }}>
-                  TOKEN 可在官方微信小程序点击「我的TOKEN」按钮获取后粘贴到这里。
-                </div>
-                <Input.Password
-                  value={pullTokenInput}
-                  onChange={(event) => setPullTokenInput(event.target.value.trim())}
-                  placeholder="粘贴 TOKEN"
-                  disabled={Boolean(syncing)}
-                />
-                <Button
-                  type="primary"
+                <Segmented
                   block
-                  style={{ marginTop: 12 }}
-                  loading={syncing === 'token'}
+                  value={pullMode}
                   disabled={Boolean(syncing)}
-                  onClick={() => void saveTokenAndSync()}
-                >
-                  使用 TOKEN 并同步
-                </Button>
-                <Divider plain style={{ margin: '16px 0 12px' }}>
-                  或按手机号申请
-                </Divider>
-                <div style={{ color: 'rgba(0, 0, 0, 0.65)', marginBottom: 12 }}>
-                  填写手机号向官方申请配置同步授权。每个手机号对应一个令牌，仅用于配置同步。
-                </div>
-                <Input
-                  value={pullPhone}
-                  onChange={(event) => setPullPhone(event.target.value.trim())}
-                  placeholder="请输入 11 位手机号"
-                  maxLength={11}
-                  inputMode="numeric"
-                  autoComplete="tel"
-                  disabled={Boolean(syncing)}
+                  onChange={(value) => {
+                    setPullMode(value as 'token' | 'phone');
+                    setPullError('');
+                  }}
+                  options={[
+                    { label: '粘贴 TOKEN', value: 'token' },
+                    { label: '手机号申请', value: 'phone' },
+                  ]}
+                  style={{ marginBottom: 16 }}
                 />
-                <Checkbox
-                  checked={pullConsent}
-                  onChange={(event) => setPullConsent(event.target.checked)}
-                  disabled={Boolean(syncing)}
-                  style={{ marginTop: 12 }}
-                >
-                  同意将手机号发送至官方，仅用于配置同步授权
-                </Checkbox>
+                {pullMode === 'token' ? (
+                  <>
+                    <div style={{ color: 'rgba(0, 0, 0, 0.65)', marginBottom: 12 }}>
+                      用微信扫描官方小程序码进入小程序，点击「我的TOKEN」复制令牌后粘贴到这里。
+                    </div>
+                    {qrError ? (
+                      <div
+                        style={{
+                          marginBottom: 12,
+                          padding: '16px 0',
+                          textAlign: 'center',
+                          color: 'rgba(0, 0, 0, 0.45)',
+                          border: '1px dashed #d9d9d9',
+                          borderRadius: 8,
+                        }}
+                      >
+                        小程序码未配置
+                      </div>
+                    ) : (
+                      <div style={{ textAlign: 'center', marginBottom: 12 }}>
+                        <img
+                          src="./miniapp-qr.jpg"
+                          alt="官方微信小程序码"
+                          width={180}
+                          height={180}
+                          onError={() => setQrError(true)}
+                          style={{ borderRadius: 8, border: '1px solid #f0f0f0' }}
+                        />
+                      </div>
+                    )}
+                    <Input.Password
+                      value={pullTokenInput}
+                      onChange={(event) => setPullTokenInput(event.target.value.trim())}
+                      placeholder="粘贴 TOKEN"
+                      disabled={Boolean(syncing)}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <div style={{ color: 'rgba(0, 0, 0, 0.65)', marginBottom: 12 }}>
+                      填写手机号向官方申请配置同步授权。每个手机号对应一个令牌，仅用于配置同步。
+                    </div>
+                    <Input
+                      value={pullPhone}
+                      onChange={(event) => setPullPhone(event.target.value.trim())}
+                      placeholder="请输入 11 位手机号"
+                      maxLength={11}
+                      inputMode="numeric"
+                      autoComplete="tel"
+                      disabled={Boolean(syncing)}
+                    />
+                    <Checkbox
+                      checked={pullConsent}
+                      onChange={(event) => setPullConsent(event.target.checked)}
+                      disabled={Boolean(syncing)}
+                      style={{ marginTop: 12 }}
+                    >
+                      同意将手机号发送至官方，仅用于配置同步授权
+                    </Checkbox>
+                  </>
+                )}
               </>
             )}
             <div
@@ -354,14 +400,19 @@ export default function OfficialSyncControls({ apiBase, markRecompute, onChanged
               </Button>
               <Button
                 type="primary"
-                loading={syncing === 'sync'}
+                loading={syncing === 'sync' || syncing === 'token'}
                 disabled={Boolean(syncing)}
                 onClick={() => {
-                  if (needsPullToken) void applyTokenAndSync();
-                  else void syncFromModal();
+                  if (!needsPullToken) void syncFromModal();
+                  else if (pullMode === 'token') void saveTokenAndSync();
+                  else void applyTokenAndSync();
                 }}
               >
-                {needsPullToken ? '手机号申请并同步' : '同步'}
+                {needsPullToken
+                  ? pullMode === 'token'
+                    ? '使用 TOKEN 并同步'
+                    : '手机号申请并同步'
+                  : '同步'}
               </Button>
             </div>
           </div>
