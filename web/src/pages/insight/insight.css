@@ -64,10 +64,19 @@
 
 .ins-hero-head {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 6px 16px;
+  gap: 4px 16px;
+}
+
+.ins-hero-foot {
+  display: flex;
+  flex: 1 1 auto;
+  align-self: flex-end;
+  align-items: flex-end;
+  gap: 10px;
+  min-width: 0;
 }
 
 .ins-brand {
@@ -106,6 +115,41 @@
   color: #9db0cb;
   font-size: 12px;
   letter-spacing: 0.4px;
+}
+
+.ins-repo {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 360px;
+  margin-left: auto;
+  padding-bottom: 2px;
+  color: #9db0cb;
+  font-size: 12px;
+  line-height: 1.6;
+  letter-spacing: 0.2px;
+  text-align: right;
+  word-break: break-all;
+}
+
+.ins-repo a {
+  border-bottom: 1px dashed rgba(215, 227, 245, 0.45);
+  color: #d7e3f5;
+  text-decoration: none;
+}
+
+.ins-repo a:hover {
+  border-bottom-color: #fff;
+  color: #fff;
+}
+
+.ins-qr {
+  display: block;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  border-radius: 7px;
+  background: #fff;
 }
 
 /* ---------- 免责声明 ---------- */
@@ -260,6 +304,20 @@
   }
 }
 
+/* ---------- 中等宽度：页脚换行后压缩二维码，避免抬高头部 ---------- */
+
+@media (max-width: 900px) {
+  .ins-qr {
+    width: 40px;
+    height: 40px;
+    border-radius: 6px;
+  }
+
+  .ins-repo {
+    max-width: 280px;
+  }
+}
+
 /* ---------- 窄屏 ---------- */
 
 @media (max-width: 640px) {
@@ -290,6 +348,26 @@
 
   .ins-subtitle {
     font-size: 10px;
+  }
+
+  .ins-hero-head {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+
+  .ins-hero-foot {
+    flex: 1 1 auto;
+    gap: 8px;
+  }
+
+  .ins-repo {
+    max-width: none;
+  }
+
+  .ins-qr {
+    width: 30px;
+    height: 30px;
+    border-radius: 4px;
   }
 
 }

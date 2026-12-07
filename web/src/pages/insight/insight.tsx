@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Taro from '@tarojs/taro'
-import { View, Text, Button } from '@tarojs/components'
+import { View, Text, Button, Image } from '@tarojs/components'
 import './insight.css'
+import qrImage from '../../assets/miniapp-qr.jpg'
 import BoardLadder from '../../insight/BoardLadder'
 import MarketCard from '../../insight/MarketCard'
 import ThemeCompare from '../../insight/ThemeCompare'
@@ -10,6 +11,7 @@ import { useDataSourceLimits } from '../../hooks/useDataSource'
 import type { InsightResponse } from '../../types/insight'
 
 const POLICE = (process.env.TARO_APP_POLICE || '').trim()
+const REPO_URL = 'https://github.com/woodcutterbpi-ui/stock-public'
 
 function formatDate(value?: string | null): string {
   if (!value || !/^\d{8}$/.test(value)) return '—'
@@ -113,6 +115,15 @@ export default function InsightPage() {
                   {Math.round(batch_interval_seconds)} 秒更新（交易时段）
                 </Text>
               </View>
+            </View>
+            <View className='ins-hero-foot'>
+              <View className='ins-repo'>
+                <Text>开源地址：</Text>
+                <a href={REPO_URL} target='_blank' rel='noreferrer'>
+                  {REPO_URL}
+                </a>
+              </View>
+              <Image className='ins-qr' src={qrImage} mode='aspectFit' />
             </View>
           </View>
         </View>
