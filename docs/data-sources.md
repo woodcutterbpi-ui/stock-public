@@ -39,8 +39,8 @@
 # .env（仅用于推荐链接 / 渠道码；API Key 不再从环境变量读取）
 # 可选：free/pro/expert；DB 配置优先，其次才是这里的环境变量
 TICKFLOW_PLAN=pro
-TICKFLOW_REFERRAL_URL=https://tickflow.org
-TICKFLOW_PROMO_CODE=your-promo-code
+TICKFLOW_REFERRAL_URL=https://tickflow.org/auth/register?ref=JVZJXG4LR7
+TICKFLOW_PROMO_CODE=JVZJXG4LR7
 ```
 
 前端可读取 `GET /api/data-source` 获取 `{configured, plan, features, limits, referral_url, promo_code, degraded}`；该接口不会返回 Key。

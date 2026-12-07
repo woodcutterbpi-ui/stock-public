@@ -438,7 +438,7 @@ export default function DataSourcePage({ apiBase, canEdit }: Props) {
               检测能力
             </Button>
             <Typography.Link
-              href={config?.referral_url || 'https://tickflow.org'}
+              href={config?.referral_url || 'https://tickflow.org/auth/register?ref=JVZJXG4LR7'}
               target="_blank"
               rel="noreferrer"
               onClick={() => {

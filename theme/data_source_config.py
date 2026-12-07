@@ -155,6 +155,8 @@ SOURCES: dict[str, dict[str, str]] = {
 }
 
 DEFAULT_SOURCE = "tickflow"
+DEFAULT_REFERRAL_URL = "https://tickflow.org/auth/register?ref=JVZJXG4LR7"
+DEFAULT_PROMO_CODE = "JVZJXG4LR7"
 
 _cache_lock = threading.Lock()
 _cache: dict | None = None
@@ -412,8 +414,8 @@ def public_status() -> dict:
         "configured": bool(key["key"]),
         "plan": plan,
         "features": features(),
-        "referral_url": _env("TICKFLOW_REFERRAL_URL") or "https://tickflow.org",
-        "promo_code": _env("TICKFLOW_PROMO_CODE"),
+        "referral_url": _env("TICKFLOW_REFERRAL_URL") or DEFAULT_REFERRAL_URL,
+        "promo_code": _env("TICKFLOW_PROMO_CODE") or DEFAULT_PROMO_CODE,
         "degraded": _degraded(),
         "enabled": _enabled(),
         "source": name,
@@ -444,8 +446,8 @@ def admin_payload() -> dict:
         "encryption_configured": encryption_configured(),
         "features": features(),
         "limits": limits(),
-        "referral_url": _env("TICKFLOW_REFERRAL_URL") or "https://tickflow.org",
-        "promo_code": _env("TICKFLOW_PROMO_CODE"),
+        "referral_url": _env("TICKFLOW_REFERRAL_URL") or DEFAULT_REFERRAL_URL,
+        "promo_code": _env("TICKFLOW_PROMO_CODE") or DEFAULT_PROMO_CODE,
         "last_probe": entry.get("last_probe"),
         "updated_at": entry.get("updated_at"),
         "updated_by": entry.get("updated_by"),
