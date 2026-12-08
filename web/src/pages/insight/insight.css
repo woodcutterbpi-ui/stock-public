@@ -146,9 +146,9 @@
 .ins-qr {
   display: block;
   flex: 0 0 auto;
-  width: 64px;
-  height: 64px;
-  border-radius: 7px;
+  width: 88px;
+  height: 88px;
+  border-radius: 9px;
   background: #fff;
 }
 
@@ -308,9 +308,9 @@
 
 @media (max-width: 900px) {
   .ins-qr {
-    width: 40px;
-    height: 40px;
-    border-radius: 6px;
+    width: 52px;
+    height: 52px;
+    border-radius: 7px;
   }
 
   .ins-repo {
@@ -365,9 +365,9 @@
   }
 
   .ins-qr {
-    width: 30px;
-    height: 30px;
-    border-radius: 4px;
+    width: 40px;
+    height: 40px;
+    border-radius: 5px;
   }
 
 }
