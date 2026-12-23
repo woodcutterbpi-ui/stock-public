@@ -124,11 +124,20 @@ def _ulist_quotes(codes: list) -> dict:
             code = str(row.get("f12") or "").strip()
             if not code:
                 continue
+            price = _num(row.get("f2"))
+            prev_close = _num(row.get("f18"))
+            change = _num(row.get("f3"))
+            if price is not None and price <= 0:
+                # 竞价/停牌时 f2 可能为 0；按缺失处理，连带忽略其涨跌幅
+                price = None
+                change = None
+            if prev_close is not None and prev_close <= 0:
+                prev_close = None
             result[code] = {
                 "name": str(row.get("f14") or ""),
-                "price": _num(row.get("f2")),
-                "change_pct": _num(row.get("f3")),
-                "prev_close": _num(row.get("f18")),
+                "price": price,
+                "change_pct": change,
+                "prev_close": prev_close,
             }
     return result
 
@@ -165,16 +174,29 @@ def _quote_changes(codes: list, quotes: dict, prev: dict) -> dict:
     for code in codes:
         quote = quotes.get(code) or {}
         price = quote.get("last_price")
-        change = (quote.get("ext") or {}).get("change_pct")
+        try:
+            price_value = float(price) if price is not None else None
+        except (TypeError, ValueError):
+            price_value = None
+        invalid_price = price_value is not None and price_value <= 0
+        if invalid_price:
+            # 竞价/停牌时上游可能返回 0 价；视为缺失，不计算 -100%
+            price = None
+            price_value = None
+        change = None if invalid_price else (quote.get("ext") or {}).get("change_pct")
         if change is not None:
             try:
                 change = float(change) * 100
             except (TypeError, ValueError):
                 change = None
-        if change is None and price is not None:
+        if change is None and price_value is not None:
             base = (prev.get(code) or {}).get("prev_close")
-            if base:
-                change = (float(price) / float(base) - 1) * 100
+            try:
+                base_value = float(base) if base is not None else None
+            except (TypeError, ValueError):
+                base_value = None
+            if base_value is not None and base_value > 0:
+                change = (price_value / base_value - 1) * 100
         changes[code] = (
             round(change, 4) if change is not None else None,
             price,

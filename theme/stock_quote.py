@@ -71,11 +71,27 @@ def _row(symbol: str, quote: dict) -> dict:
     ext = quote.get("ext") or {}
     price = quote.get("last_price")
     prev_close = quote.get("prev_close")
-    change_pct = ext.get("change_pct")
+    try:
+        price_value = float(price) if price is not None else None
+    except (TypeError, ValueError):
+        price_value = None
+    invalid_price = price_value is not None and price_value <= 0
+    if invalid_price:
+        # 竞价/停牌时上游可能返回 0 价；视为缺失，避免显示 -100%
+        price = None
+        price_value = None
+    try:
+        prev_value = float(prev_close) if prev_close is not None else None
+    except (TypeError, ValueError):
+        prev_value = None
+    if prev_value is not None and prev_value <= 0:
+        prev_close = None
+        prev_value = None
+    change_pct = None if invalid_price else ext.get("change_pct")
     if change_pct is not None:
         change_pct = float(change_pct) * 100
-    elif price is not None and prev_close:
-        change_pct = (float(price) / float(prev_close) - 1) * 100
+    elif price_value is not None and prev_value is not None:
+        change_pct = (price_value / prev_value - 1) * 100
     turnover = ext.get("turnover_rate")
     if turnover is not None:
         turnover = float(turnover) * 100

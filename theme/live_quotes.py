@@ -103,10 +103,16 @@ def _normalize_quote(code: str, quote: dict, ts: float, fetched_at: str) -> dict
     ext = quote.get("ext") or {}
     price = _to_float(quote.get("last_price"))
     prev_close = _to_float(quote.get("prev_close"))
-    change = _to_float(ext.get("change_pct"))
+    invalid_price = price is not None and price <= 0
+    if invalid_price:
+        # 竞价/停牌时上游可能返回 0 价；视为缺失，避免 price/prev_close 算出 -100%
+        price = None
+    if prev_close is not None and prev_close <= 0:
+        prev_close = None
+    change = None if invalid_price else _to_float(ext.get("change_pct"))
     if change is not None:
         change = change * 100
-    elif price is not None and prev_close:
+    elif price is not None and prev_close is not None:
         change = (price / prev_close - 1) * 100
     turnover = _to_float(ext.get("turnover_rate"))
     if turnover is not None:
