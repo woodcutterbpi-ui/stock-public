@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { App as AntdApp, Button, Card, Input, Space, Table, Tabs, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { formatDate, requestJson } from './api';
@@ -21,6 +22,7 @@ import {
   groupCounts,
   inTradingSession,
   isAnomaly,
+  moveCodeTo,
   normalizeCode,
   orderedGroups,
   readStoredGroupOrder,
@@ -63,6 +65,13 @@ interface BatchState {
   error: string;
 }
 
+interface StockDrag {
+  code: string;
+  from: number;
+  gap: number;
+  pointerId: number;
+}
+
 export default function WatchlistPage({
   apiBase,
   canEdit,
@@ -84,6 +93,7 @@ export default function WatchlistPage({
   const [quickBusy, setQuickBusy] = useState(false);
   const [refreshBusy, setRefreshBusy] = useState(false);
   const [orderBusy, setOrderBusy] = useState(false);
+  const [drag, setDrag] = useState<StockDrag | null>(null);
   const [ctx, setCtx] = useState<ContextMenuState | null>(null);
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [batchOpen, setBatchOpen] = useState<BatchState | null>(null);
@@ -104,6 +114,7 @@ export default function WatchlistPage({
   }));
 
   const dataRef = useRef<WatchlistData | null>(null);
+  const dragTableRef = useRef<HTMLDivElement | null>(null);
   const loadSeqRef = useRef(0);
   const quoteSeqRef = useRef(0);
   const quoteLoadingRef = useRef(false);
@@ -119,6 +130,13 @@ export default function WatchlistPage({
   useEffect(() => {
     dialogOpenRef.current = dialogsOpen;
   }, [dialogsOpen]);
+
+  const dragging = Boolean(drag);
+  useEffect(() => {
+    if (!dragging) return undefined;
+    document.body.classList.add('watch-is-dragging');
+    return () => document.body.classList.remove('watch-is-dragging');
+  }, [dragging]);
 
   const loadWatchlist = useCallback(async (): Promise<WatchlistData> => {
     const seq = loadSeqRef.current + 1;
@@ -375,6 +393,28 @@ export default function WatchlistPage({
     }
   };
 
+  const commitOrder = useCallback(
+    async (next: string[], successText: string) => {
+      if (orderBusy) return;
+      if (tab !== 'all' && !Number.isFinite(Number(tab))) return;
+      setOrderBusy(true);
+      try {
+        const path =
+          tab === 'all'
+            ? '/api/watchlist/order'
+            : `/api/watchlist/groups/${Number(tab)}/order`;
+        await adminWrite(path, 'PUT', { codes: next });
+        await loadWatchlist();
+        message.success(successText);
+      } catch (error) {
+        message.error(`排序失败：${errorText(error)}`);
+      } finally {
+        setOrderBusy(false);
+      }
+    },
+    [adminWrite, loadWatchlist, message, orderBusy, tab],
+  );
+
   const moveStock = async (code: string, action: MoveAction) => {
     if (orderBusy) return;
     if (tab !== 'all' && !Number.isFinite(Number(tab))) return;
@@ -415,21 +455,64 @@ export default function WatchlistPage({
           : action === 'up'
             ? '已上移'
             : '已下移';
+    await commitOrder(next, `${text}：${label}`);
+  };
 
-    setOrderBusy(true);
+  const startStockDrag = (
+    event: ReactPointerEvent<HTMLElement>,
+    code: string,
+    index: number,
+  ) => {
+    if (!canEdit || orderBusy || drag) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
     try {
-      const path =
-        tab === 'all'
-          ? '/api/watchlist/order'
-          : `/api/watchlist/groups/${Number(tab)}/order`;
-      await adminWrite(path, 'PUT', { codes: next });
-      await loadWatchlist();
-      message.success(`${text}：${label}`);
-    } catch (error) {
-      message.error(`排序失败：${errorText(error)}`);
-    } finally {
-      setOrderBusy(false);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      /* 无指针捕获时仍可依赖元素上的 pointermove/up */
     }
+    setDrag({ code, from: index, gap: index, pointerId: event.pointerId });
+  };
+
+  const moveStockDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    event.preventDefault();
+    const root = dragTableRef.current;
+    if (!root) return;
+    const rows = Array.from(
+      root.querySelectorAll<HTMLElement>('tbody tr[data-row-key]'),
+    );
+    if (!rows.length) return;
+    const y = event.clientY;
+    let gap = rows.length;
+    for (let index = 0; index < rows.length; index += 1) {
+      const rect = rows[index].getBoundingClientRect();
+      if (y < rect.top + rect.height / 2) {
+        gap = index;
+        break;
+      }
+    }
+    if (gap !== drag.gap) setDrag({ ...drag, gap });
+    if (y < 60) window.scrollBy(0, -8);
+    else if (y > window.innerHeight - 60) window.scrollBy(0, 8);
+  };
+
+  const endStockDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      /* ignore */
+    }
+    const current = drag;
+    setDrag(null);
+    if (event.type === 'pointercancel') return;
+    const codes = visibleStocks.map((stock) => stock.code);
+    const next = moveCodeTo(codes, current.code, current.gap);
+    if (next === codes) return;
+    const stock = findStock(dataRef.current, current.code);
+    void commitOrder(next, `已调整顺序：${stock?.name || current.code}`);
   };
 
   const removeStock = async (code: string) => {
@@ -774,6 +857,28 @@ export default function WatchlistPage({
   };
 
   const columns: ColumnsType<WatchStock> = [
+    ...(canEdit
+      ? [
+          {
+            title: '',
+            key: 'drag',
+            width: 32,
+            render: (_value: unknown, record: WatchStock, index: number) => (
+              <span
+                className={`watch-drag-grip${orderBusy ? ' is-busy' : ''}`}
+                title="拖动排序"
+                onPointerDown={(event) => startStockDrag(event, record.code, index)}
+                onPointerMove={moveStockDrag}
+                onPointerUp={endStockDrag}
+                onPointerCancel={endStockDrag}
+                onClick={(event) => event.stopPropagation()}
+              >
+                ⋮⋮
+              </span>
+            ),
+          } as ColumnsType<WatchStock>[number],
+        ]
+      : []),
     {
       title: '名称 / 代码',
       key: 'name',
@@ -1069,6 +1174,7 @@ export default function WatchlistPage({
             </div>
           </div>
         )}
+        <div ref={dragTableRef}>
         <Table<WatchStock>
           className="watch-table"
           rowKey="code"
@@ -1077,11 +1183,29 @@ export default function WatchlistPage({
           pagination={false}
           loading={loading && !data}
           size="middle"
-          scroll={{ x: 1100 }}
+          scroll={{ x: canEdit ? 1140 : 1100 }}
           locale={{ emptyText }}
-          rowClassName={(record) => {
+          rowClassName={(record, index) => {
             const quote = quoteState.map[record.code];
-            return isAnomaly(quote?.speed_10s, quote?.speed_30s) ? 'watch-row-anomaly' : '';
+            const classes: string[] = [];
+            if (isAnomaly(quote?.speed_10s, quote?.speed_30s)) {
+              classes.push('watch-row-anomaly');
+            }
+            if (drag) {
+              if (record.code === drag.code) classes.push('is-dragging');
+              const moved = drag.gap !== drag.from && drag.gap !== drag.from + 1;
+              if (moved && drag.gap < visibleStocks.length && index === drag.gap) {
+                classes.push('drop-before');
+              }
+              if (
+                moved &&
+                drag.gap >= visibleStocks.length &&
+                index === visibleStocks.length - 1
+              ) {
+                classes.push('drop-after');
+              }
+            }
+            return classes.join(' ');
           }}
           rowSelection={
             canEdit
@@ -1096,7 +1220,7 @@ export default function WatchlistPage({
               const target = event.target as HTMLElement;
               if (
                 target.closest(
-                  'button, a, input, textarea, select, .ant-checkbox-wrapper, .ant-table-selection-column',
+                  'button, a, input, textarea, select, .ant-checkbox-wrapper, .ant-table-selection-column, .watch-drag-grip',
                 )
               ) {
                 return;
@@ -1109,6 +1233,7 @@ export default function WatchlistPage({
             },
           })}
         />
+        </div>
       </Card>
 
       <footer className="watch-foot">

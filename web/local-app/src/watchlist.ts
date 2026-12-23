@@ -126,6 +126,17 @@ export function applyGroupOrder(
   return [...known, ...rest];
 }
 
+/** 把 code 移到 gap 位置（0..codes.length，表示插入到第 gap 项之前）；顺序不变时返回原数组。 */
+export function moveCodeTo(codes: string[], code: string, gap: number): string[] {
+  const from = codes.indexOf(code);
+  if (from === -1) return codes;
+  const insert = Math.max(0, Math.min(codes.length, Math.round(gap)));
+  if (insert === from || insert === from + 1) return codes;
+  const next = codes.filter((item) => item !== code);
+  next.splice(insert > from ? insert - 1 : insert, 0, code);
+  return next;
+}
+
 export function groupCounts(data: WatchlistData | null): Record<number, number> {
   const counts: Record<number, number> = {};
   (data?.groups || []).forEach((group) => {

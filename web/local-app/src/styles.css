@@ -1186,6 +1186,48 @@ body {
   color: #68748a;
 }
 
+.watch-drag-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 26px;
+  border-radius: 5px;
+  color: #8b96a9;
+  font-size: 13px;
+  letter-spacing: -2px;
+  line-height: 1;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.watch-drag-grip:hover {
+  background: #f0f3f8;
+  color: #3c4a63;
+}
+
+.watch-drag-grip.is-busy {
+  pointer-events: none;
+  opacity: 0.4;
+}
+
+body.watch-is-dragging {
+  user-select: none;
+}
+
+.watch-table tr.is-dragging > td {
+  opacity: 0.45;
+}
+
+.watch-table tr.drop-before > td {
+  box-shadow: inset 0 2px 0 #3a78c4;
+}
+
+.watch-table tr.drop-after > td {
+  box-shadow: inset 0 -2px 0 #3a78c4;
+}
+
 .watch-row-ops {
   display: flex;
   flex-wrap: nowrap;
