@@ -690,7 +690,7 @@ def _trade_state(target: str) -> str:
     return "trading"
 
 
-def _theme_payload(row: dict, heat: int) -> dict:
+def _theme_payload(row: dict, heat: int, score_heat: int) -> dict:
     return {
         "rank": row["rank_no"],
         "theme": row["theme"],
@@ -704,7 +704,7 @@ def _theme_payload(row: dict, heat: int) -> dict:
         "heat": heat,
         "rank_score": round(
             st.ranking_score(
-                row["limit_up_count"], row["max_board"], row["height_sum"], heat
+                row["limit_up_count"], row["max_board"], row["height_sum"], score_heat
             ),
             2,
         ),
@@ -767,7 +767,9 @@ def strength_payload(raw_date: str | None = None) -> dict:
 
     meta_at = db_store.intraday_meta_at(target, snapshot_ts) or meta or {}
     theme_rows = db_store.load_intraday_themes(target, snapshot_ts)
-    heat_map = db_store.load_intraday_theme_heat(target, snapshot_ts)
+    heat_map = db_store.load_intraday_theme_heat(
+        target, snapshot_ts, st.HEAT_PER_MEMBER_CAP
+    )
 
     return {
         "date": target,
@@ -799,7 +801,11 @@ def strength_payload(raw_date: str | None = None) -> dict:
             "other_count": meta_at.get("other_count", 0),
         },
         "themes": [
-            _theme_payload(row, heat_map.get(row["theme"], 0))
+            _theme_payload(
+                row,
+                heat_map.get(row["theme"], {}).get("heat", 0),
+                heat_map.get(row["theme"], {}).get("score_heat", 0),
+            )
             for row in theme_rows
         ],
     }

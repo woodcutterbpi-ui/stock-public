@@ -608,7 +608,7 @@ export default function StrengthTab({
       <div className="table-foot">
         <span className="foot-note">
           进攻分按涨停数、近 5 分钟新增、最高板、封板率、成交占比、昨涨停溢价、炸板率做横截面百分位加权，0–100。
-          评分为题材排名同口径（涨停数×3 + 最高板×5（封顶 3 板）+ 连板高度和 + 合计热度×0.01），随当前快照更新。
+          评分为题材排名同口径（涨停数×3 + 最高板×5（封顶 3 板）+ 连板高度和 + 合计热度×0.01，单只成员热度最多计 1000），随当前快照更新。
           打开或关闭采集需管理员权限；修改后采集进程 15 秒内生效。快照仅交易时段生成，历史日期无日内数据。
         </span>
         <span className="foot-count">{(data.themes ? data.themes.length : 0)} 个题材</span>

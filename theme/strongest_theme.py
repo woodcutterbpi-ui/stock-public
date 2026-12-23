@@ -21,6 +21,7 @@ W_MAXBOARD = 5   # 板块内最高连板
 MAX_BOARD_CAP = 3  # 评分时最高板按 3 板封顶，避免单只高标主导
 W_HEIGHT = 1     # 连板高度和
 W_HEAT = 0.01    # 东财人气关键词热度
+HEAT_PER_MEMBER_CAP = 1000  # 单只成员计入评分的热度上限，避免一只热票决定榜首（约成员热度 p95）
 THEME_HEAT_MIN_RATIO = 10  # 题材命中热度低于该股最大概念热度 1/N 时忽略该归属
 THEME_HEAT_WEAK_RATIO = 5  # 归属热度落在 [1/THEME_HEAT_MIN_RATIO, 1/THEME_HEAT_WEAK_RATIO) 时展示为「弱」
 
@@ -463,7 +464,11 @@ def market_info(row) -> dict:
 
 
 def ranking_score(breadth: int, max_board: int, height: int, heat: int) -> float:
-    """题材评分：收盘管线、盘中快照与洞察页共用同一口径（最高板按 3 板封顶）。"""
+    """题材评分：收盘管线、盘中快照与洞察页共用同一口径（最高板按 3 板封顶）。
+
+    heat 传入的是「计入评分的热度」：滚动汇总时按 HEAT_PER_MEMBER_CAP 逐成员封顶，
+    展示用的原始合计热度不参与本函数。
+    """
     return (
         breadth * W_BREADTH
         + min(max_board, MAX_BOARD_CAP) * W_MAXBOARD
@@ -472,12 +477,17 @@ def ranking_score(breadth: int, max_board: int, height: int, heat: int) -> float
     )
 
 
+def score_heat(members: dict) -> int:
+    """成员热度合计：单只最多计入 HEAT_PER_MEMBER_CAP，防止一只热票单日决定榜首。"""
+    return sum(min(m["heat"], HEAT_PER_MEMBER_CAP) for m in members.values())
+
+
 def rollup(theme: str, members: dict, mid_amount: float, mid_cap: float) -> dict:
     breadth = len(members)
     height = sum(m["board"] for m in members.values())
     max_board = max((m["board"] for m in members.values()), default=0)
     heat = sum(m["heat"] for m in members.values())
-    score = ranking_score(breadth, max_board, height, heat)
+    score = ranking_score(breadth, max_board, height, score_heat(members))
 
     def leader_key(name: str):
         member = members[name]
@@ -1436,7 +1446,10 @@ def main():
         f"交易日 {result['date']}｜涨停 {result['limit_up_count']} 只"
         f"｜炸板 {broken_text}"
     )
-    print(f"评分 = 涨停家数×{W_BREADTH} + 最高板×{W_MAXBOARD} + 连板高度和×{W_HEIGHT} + 合计热度×{W_HEAT}")
+    print(
+        f"评分 = 涨停家数×{W_BREADTH} + 最高板×{W_MAXBOARD} + 连板高度和×{W_HEIGHT} "
+        f"+ 合计热度×{W_HEAT}（单只成员热度最多计 {HEAT_PER_MEMBER_CAP}）"
+    )
     print(
         f"龙头口径：首板不计入；需连板 > 2，或涨停统计满足 N 天 M 板且 M ≥ 2、"
         f"M > N-M（如 3天2板/5天3板/7天5板）；最高板优先，"

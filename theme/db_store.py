@@ -1188,7 +1188,7 @@ def ranking_dates(target: str, days: int = 7) -> list:
 
 def ranking_day(date: str, disabled=None) -> dict:
     rows = _read(
-        "SELECT theme, rank_no, board_count, max_board, height_sum, heat_sum "
+        "SELECT theme, rank_no, board_count, max_board, height_sum, heat_sum, score "
         "FROM daily_theme_ranking WHERE trade_date = %s AND theme <> '其它' "
         "ORDER BY (rank_no IS NULL), rank_no, theme",
         (date,),
@@ -1202,14 +1202,18 @@ def ranking_day(date: str, disabled=None) -> dict:
         max_board = int(row["max_board"])
         height = int(row["height_sum"])
         heat = int(row["heat_sum"] or 0)
+        # 直接使用写入时的评分：盘中快照会按单只成员热度封顶（不能只凭合计热度复算）。
+        # 缺分数（历史空值）时退回旧口径，保证读取不失败。
+        score = row["score"]
+        if score is None:
+            score = 3 * breadth + 5 * min(max_board, 3) + height + 0.01 * heat
         result[row["theme"]] = {
             "breadth": breadth,
             "max_board": max_board,
             "height": height,
             "heat": heat,
             "rank": int(row["rank_no"] or 0),
-            # 与题材排名评分同口径：最高板按 3 板封顶
-            "score": 3 * breadth + 5 * min(max_board, 3) + height + 0.01 * heat,
+            "score": float(score),
         }
     if result:
         return result
@@ -2090,18 +2094,27 @@ def intraday_snapshot_exists(date: str, snapshot_ts) -> bool:
     )
 
 
-def load_intraday_theme_heat(date: str, snapshot_ts) -> dict:
+def load_intraday_theme_heat(
+    date: str, snapshot_ts, member_cap: int = 1000
+) -> dict:
+    """盘中快照的题材热度：原始合计（展示）与逐成员封顶后的合计（评分）。"""
     rows = _read(
-        "SELECT m.theme, SUM(m.heat) AS heat "
+        "SELECT m.theme, SUM(m.heat) AS heat, SUM(LEAST(m.heat, %s)) AS score_heat "
         "FROM intraday_stock_theme_snapshot m "
         "JOIN intraday_stock_snapshot s "
         "ON s.trade_date = m.trade_date AND s.snapshot_ts = m.snapshot_ts "
         "AND s.code = m.code "
         "WHERE m.trade_date = %s AND m.snapshot_ts = %s AND s.status = 1 "
         "GROUP BY m.theme",
-        (date, snapshot_ts),
+        (int(member_cap), date, snapshot_ts),
     )
-    return {row["theme"]: int(row["heat"] or 0) for row in rows}
+    return {
+        row["theme"]: {
+            "heat": int(row["heat"] or 0),
+            "score_heat": int(row["score_heat"] or 0),
+        }
+        for row in rows
+    }
 
 
 def load_intraday_theme_history(date: str) -> list:
