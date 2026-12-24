@@ -72,6 +72,14 @@ interface StockDrag {
   pointerId: number;
 }
 
+/** 从来源分组移出时提示是否转入目标分组（按分组名称匹配；默认分组不提示）。 */
+const GROUP_MOVE_RULES: Array<{ sourceName: string; targetName: string }> = [
+  { sourceName: '近期', targetName: '观察' },
+  { sourceName: '观察', targetName: '近期' },
+  { sourceName: '我的', targetName: '近期' },
+  { sourceName: '我的分组', targetName: '近期' },
+];
+
 export default function WatchlistPage({
   apiBase,
   canEdit,
@@ -79,7 +87,7 @@ export default function WatchlistPage({
   apiBase: string;
   canEdit: boolean;
 }) {
-  const { message } = AntdApp.useApp();
+  const { message, modal } = AntdApp.useApp();
   const { quote_poll_ms, series_cache_ttl } = useDataSourceLimits(apiBase);
   const quotePollSeconds = Math.max(1, Math.round(quote_poll_ms / 1000));
   const seriesSeconds = Math.max(1, Math.round(series_cache_ttl));
@@ -296,6 +304,48 @@ export default function WatchlistPage({
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
     [apiBase],
+  );
+
+  const findMoveRule = useCallback(
+    (group: WatchGroup | undefined): { source: WatchGroup; target: WatchGroup } | null => {
+      if (!group) return null;
+      const list = dataRef.current?.groups || [];
+      const rule = GROUP_MOVE_RULES.find((item) => group.name === item.sourceName);
+      if (!rule) return null;
+      const target = list.find((item) => item.name === rule.targetName);
+      if (!target || target.id === group.id) return null;
+      return { source: group, target };
+    },
+    [],
+  );
+
+  const confirmJoinPrompt = useCallback(
+    (options: {
+      source: WatchGroup;
+      target: WatchGroup;
+      label?: string;
+      count?: number;
+      cancelHint: string;
+    }) =>
+      new Promise<boolean>((resolve) => {
+        const { source, target, label, count, cancelHint } = options;
+        const subject = count
+          ? `${count} 只标的`
+          : `「${label || ''}」`;
+        modal.confirm({
+          title: `将${subject}从「${source.name}」移出，是否加入「${target.name}」组？`,
+          content: `选择“是”将加入「${target.name}」组并保留在自选；选择“否”${cancelHint}。`,
+          okText: `是，加入${target.name}`,
+          cancelText: '否',
+          centered: true,
+          closable: false,
+          maskClosable: false,
+          keyboard: false,
+          onOk: () => resolve(true),
+          onCancel: () => resolve(false),
+        });
+      }),
+    [modal],
   );
 
   const openChart = useCallback(
@@ -522,12 +572,96 @@ export default function WatchlistPage({
       return;
     }
     const label = stock.name || stock.code;
+    const current = (stock.group_ids || []).map(Number);
+    const list = dataRef.current?.groups || [];
+    const tabGroup = tab !== 'all' ? list.find((group) => String(group.id) === tab) : undefined;
+    const rule = findMoveRule(tabGroup);
+    if (rule && current.includes(rule.source.id)) {
+      const join = await confirmJoinPrompt({
+        source: rule.source,
+        target: rule.target,
+        label,
+        cancelHint: '将从自选移除该标的',
+      });
+      if (join) {
+        const next = current.filter((id) => id !== rule.source.id);
+        if (!next.includes(rule.target.id)) next.push(rule.target.id);
+        try {
+          await adminWrite('/api/watchlist/stocks', 'POST', {
+            code: stock.code,
+            name: stock.name,
+            group_ids: next,
+          });
+          await loadWatchlist();
+          message.success(
+            `已从「${rule.source.name}」移出并加入「${rule.target.name}」：${label}`,
+          );
+        } catch (error) {
+          message.error(`分组更新失败：${errorText(error)}`);
+        }
+        return;
+      }
+    }
     try {
       await adminWrite(`/api/watchlist/stocks/${encodeURIComponent(stock.code)}`, 'DELETE');
       await loadWatchlist();
       message.success(`已移除「${label}」`);
     } catch (error) {
       message.error(`移除失败：${errorText(error)}`);
+    }
+  };
+
+  const removeFromView = async (code: string) => {
+    if (tab === 'all') {
+      await removeStock(code);
+      return;
+    }
+    const stock = findStock(dataRef.current, code);
+    if (!stock) {
+      message.warning('该标的已不在自选中');
+      return;
+    }
+    const label = stock.name || stock.code;
+    const current = (stock.group_ids || []).map(Number);
+    const list = dataRef.current?.groups || [];
+    const group = list.find((item) => String(item.id) === tab);
+    if (!group) {
+      message.warning('分组不存在，请刷新后重试');
+      return;
+    }
+    if (!current.includes(group.id)) {
+      message.info(`「${label}」不在「${group.name}」分组`);
+      return;
+    }
+    const rule = findMoveRule(group);
+    let next = current.filter((id) => id !== group.id);
+    let joinedTarget: WatchGroup | null = null;
+    if (rule) {
+      const join = await confirmJoinPrompt({
+        source: rule.source,
+        target: rule.target,
+        label,
+        cancelHint: `仅从「${rule.source.name}」移出并保留在自选`,
+      });
+      if (join && !next.includes(rule.target.id)) {
+        next = [...next, rule.target.id];
+        joinedTarget = rule.target;
+      }
+    }
+    try {
+      await adminWrite('/api/watchlist/stocks', 'POST', {
+        code: stock.code,
+        name: stock.name,
+        group_ids: next,
+      });
+      await loadWatchlist();
+      message.success(
+        joinedTarget
+          ? `已从「${group.name}」移出并加入「${joinedTarget.name}」：${label}`
+          : `已从「${group.name}」移出：${label}`,
+      );
+    } catch (error) {
+      message.error(`分组更新失败：${errorText(error)}`);
     }
   };
 
@@ -620,12 +754,32 @@ export default function WatchlistPage({
     if (!groupDialog || groupDialog.busy) return;
     const current = groupDialog;
     const label = current.name || current.code;
+    const stored = findStock(dataRef.current, current.code);
+    const previousIds = (stored?.group_ids || []).map(Number);
+    const list = dataRef.current?.groups || [];
+    let nextIds = current.selected.map(Number);
+    const removedIds = new Set(previousIds.filter((id) => !nextIds.includes(id)));
+    for (const groupId of previousIds) {
+      if (!removedIds.has(groupId)) continue;
+      const rule = findMoveRule(list.find((group) => group.id === groupId));
+      if (!rule || nextIds.includes(rule.target.id) || removedIds.has(rule.target.id)) continue;
+      const join = await confirmJoinPrompt({
+        source: rule.source,
+        target: rule.target,
+        label,
+        cancelHint: '仅移出该分组',
+      });
+      if (join && !nextIds.includes(rule.target.id)) {
+        nextIds = [...nextIds, rule.target.id];
+      }
+      break;
+    }
     setGroupDialog({ ...current, busy: true, error: '' });
     try {
       await adminWrite('/api/watchlist/stocks', 'POST', {
         code: current.code,
         name: current.name,
-        group_ids: current.selected,
+        group_ids: nextIds,
       });
       setGroupDialog(null);
       await loadWatchlist();
@@ -799,6 +953,26 @@ export default function WatchlistPage({
       return;
     }
 
+    let joinTarget: WatchGroup | null = null;
+    if (action === 'remove') {
+      const rule = findMoveRule(group);
+      const affected = codes.filter((code) => {
+        const stock = findStock(dataRef.current, code);
+        return Boolean(
+          stock && (stock.group_ids || []).map(Number).includes(groupId),
+        );
+      });
+      if (rule && affected.length) {
+        const join = await confirmJoinPrompt({
+          source: rule.source,
+          target: rule.target,
+          count: affected.length,
+          cancelHint: '仅从该分组移除',
+        });
+        if (join) joinTarget = rule.target;
+      }
+    }
+
     setBatchBusy(true);
     setBatchOpen((previous) =>
       previous ? { ...previous, busy: true, error: '' } : previous,
@@ -819,6 +993,9 @@ export default function WatchlistPage({
           action === 'add'
             ? [...current, groupId]
             : current.filter((id) => id !== groupId);
+        if (action === 'remove' && joinTarget && !next.includes(joinTarget.id)) {
+          next.push(joinTarget.id);
+        }
         await adminWrite('/api/watchlist/stocks', 'POST', {
           code: stock.code,
           name: stock.name,
@@ -834,7 +1011,9 @@ export default function WatchlistPage({
       message.success(
         action === 'add'
           ? `已将 ${changed} 只加入「${group.name}」${suffix}`
-          : `已将 ${changed} 只从「${group.name}」移除${suffix}`,
+          : joinTarget
+            ? `已将 ${changed} 只从「${group.name}」移出并加入「${joinTarget.name}」${suffix}`
+            : `已将 ${changed} 只从「${group.name}」移除${suffix}`,
       );
       void fetchQuotes({ force: true });
     } catch (error) {
@@ -1021,8 +1200,14 @@ export default function WatchlistPage({
             <Button size="small" onClick={() => void openGroupDialog(record.code)}>
               分组
             </Button>
-            <Button size="small" danger type="text" onClick={() => void removeStock(record.code)}>
-              移除
+            <Button
+              size="small"
+              danger
+              type="text"
+              title={tab === 'all' ? '从自选移除' : '移出当前分组'}
+              onClick={() => void removeFromView(record.code)}
+            >
+              {tab === 'all' ? '移除' : '移出'}
             </Button>
           </div>
         );
