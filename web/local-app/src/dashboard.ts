@@ -222,6 +222,8 @@ export interface RankingPayload {
   config_version?: string;
   broken_available?: boolean;
   ranking: RankingRow[];
+  /** 全部展示标的的涨跌幅 {名称: 涨跌幅%}；竞价窗口内为实时值，其余为交易日存储值 */
+  stock_changes?: Record<string, number | null>;
   children?: Record<string, string[]>;
   child_ranking?: Record<string, RankingRow>;
 }

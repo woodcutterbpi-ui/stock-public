@@ -1037,24 +1037,41 @@ def _fmt_recent_limit_item(name: str, limit_date: str, board: int, change) -> st
     return f"{name}({day} {board}板 {pct})"
 
 
-def load_history_map(date: str) -> dict:
+def _overlay_change(code, stored, change_lookup):
+    """竞价阶段读时叠加：change_lookup(code) 有实时涨跌幅时覆盖存储值。"""
+    if change_lookup is None or not code:
+        return stored
+    try:
+        live = change_lookup(str(code))
+    except Exception:  # noqa: BLE001 - 实时覆盖失败不应影响存储值展示
+        return stored
+    if live is None:
+        return stored
+    try:
+        return float(live)
+    except (TypeError, ValueError):
+        return stored
+
+
+def load_history_map(date: str, change_lookup=None) -> dict:
     rows = _read(
-        "SELECT theme, name, leader_date, change_pct FROM daily_theme_history "
+        "SELECT code, theme, name, leader_date, change_pct FROM daily_theme_history "
         "WHERE trade_date = %s ORDER BY theme, item_order",
         (date,),
     )
     grouped = {}
     for row in rows:
         change = None if row["change_pct"] is None else float(row["change_pct"])
+        change = _overlay_change(row.get("code"), change, change_lookup)
         grouped.setdefault(row["theme"], []).append(
             _fmt_history_item(row["name"], row["leader_date"], change)
         )
     return {theme: "、".join(items) for theme, items in grouped.items()}
 
 
-def load_yesterday_map(date: str) -> dict:
+def load_yesterday_map(date: str, change_lookup=None) -> dict:
     rows = _read(
-        "SELECT y.theme, y.name, y.limit_date, y.board, y.change_pct "
+        "SELECT y.code, y.theme, y.name, y.limit_date, y.board, y.change_pct "
         "FROM daily_theme_yesterday y "
         "LEFT JOIN daily_stock s ON s.trade_date = y.trade_date AND s.code = y.code "
         "WHERE y.trade_date = %s AND s.code IS NULL "
@@ -1064,12 +1081,57 @@ def load_yesterday_map(date: str) -> dict:
     grouped = {}
     for row in rows:
         change = None if row["change_pct"] is None else float(row["change_pct"])
+        change = _overlay_change(row.get("code"), change, change_lookup)
         grouped.setdefault(row["theme"], []).append(
             _fmt_recent_limit_item(
                 row["name"], str(row["limit_date"]), int(row["board"]), change
             )
         )
     return {theme: "、".join(items) for theme, items in grouped.items()}
+
+
+def load_ranking_price_codes(date: str) -> set:
+    """题材排名展示里需要实时价的额外代码：前 3 日龙头、前 3 日涨停表现、炸板股。"""
+    queries = (
+        "SELECT code FROM daily_theme_history WHERE trade_date = %s",
+        "SELECT code FROM daily_theme_yesterday WHERE trade_date = %s",
+        "SELECT code FROM daily_broken_stock WHERE trade_date = %s",
+    )
+    codes = set()
+    for query in queries:
+        try:
+            rows = _read(query, (date,))
+        except pymysql.err.ProgrammingError:
+            continue
+        codes.update(str(row["code"]) for row in rows if row.get("code"))
+    return codes
+
+
+def load_ranking_stock_changes(date: str, change_lookup=None) -> dict:
+    """题材排名页全部标的涨跌幅 {名称: change_pct}。
+
+    来源：当日涨停池、历史龙头、近三日涨停表现、炸板池；竞价窗口传入 change_lookup 时
+    以实时价覆盖，窗口外使用该交易日存储的 change_pct。
+    """
+    queries = (
+        "SELECT code, name, change_pct FROM daily_stock WHERE trade_date = %s",
+        "SELECT code, name, change_pct FROM daily_theme_history WHERE trade_date = %s",
+        "SELECT code, name, change_pct FROM daily_theme_yesterday WHERE trade_date = %s",
+        "SELECT code, name, change_pct FROM daily_broken_stock WHERE trade_date = %s",
+    )
+    result = {}
+    for query in queries:
+        try:
+            rows = _read(query, (date,))
+        except pymysql.err.ProgrammingError:
+            continue
+        for row in rows:
+            name = str(row.get("name") or "").strip()
+            if not name:
+                continue
+            stored = None if row["change_pct"] is None else float(row["change_pct"])
+            result[name] = _overlay_change(row.get("code"), stored, change_lookup)
+    return result
 
 
 def recent_trade_dates(date: str, days: int = 3) -> list[str]:

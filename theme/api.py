@@ -1039,12 +1039,57 @@ def to_optional_float(value):
         return None
 
 
-def load_history(date: str) -> dict:
-    return db_store.load_history_map(date)
+def _preopen_change_lookup(target_date: str):
+    """集合竞价窗口内返回实时涨跌幅查询函数（只读 live_quotes 进程内缓存），否则 None。"""
+    try:
+        latest = latest_date()
+    except Exception:  # noqa: BLE001 - 行情叠加失败不影响榜单
+        return None
+    if not latest or target_date != latest:
+        return None
+    if not live_quotes.preopen_auction_active(latest):
+        return None
+
+    def lookup(code):
+        entry = live_quotes.get(str(code))
+        if not entry:
+            return None
+        change = entry.get("change_pct")
+        if change is None:
+            return None
+        try:
+            return float(change)
+        except (TypeError, ValueError):
+            return None
+
+    return lookup
 
 
-def load_yesterday(date: str) -> dict:
-    return db_store.load_yesterday_map(date)
+def load_history(date: str, change_lookup=None) -> dict:
+    return db_store.load_history_map(date, change_lookup)
+
+
+def load_yesterday(date: str, change_lookup=None) -> dict:
+    return db_store.load_yesterday_map(date, change_lookup)
+
+
+def apply_live_broken_changes(rows: list, change_lookup) -> None:
+    """竞价窗口内用实时涨跌幅覆盖炸板股 change_pct（只改展示，不改炸板数/率）。"""
+    if change_lookup is None:
+        return
+    for row in rows:
+        items = row.get("炸板股")
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            code = item.get("code")
+            if not code:
+                continue
+            live = change_lookup(str(code))
+            if live is not None:
+                item["change_pct"] = live
 
 
 def enrich_strong_changes(target_date: str, rows: list) -> None:
@@ -1498,8 +1543,9 @@ def get_theme_ranking(
     if not stocks:
         raise HTTPException(status_code=404, detail=f"{target_date} 没有可用的涨停数据")
 
-    history = load_history(target_date)
-    yesterday = load_yesterday(target_date)
+    live_lookup = _preopen_change_lookup(target_date)
+    history = load_history(target_date, live_lookup)
+    yesterday = load_yesterday(target_date, live_lookup)
     role_overrides = theme_roles.load_overrides(target_date)
     recent_strong = db_store.load_recent_strong_stocks(target_date)
     analysis = analyze(
@@ -1513,6 +1559,7 @@ def get_theme_ranking(
         ranking_rows = [row for row in ranking_rows if row["题材"] in theme_list]
     elif analysis["other"]:
         ranking_rows.append(analysis["other"])
+    apply_live_broken_changes(ranking_rows, live_lookup)
     apply_strong_stocks(ranking_rows, recent_strong, role_overrides, target_date)
     enrich_strong_changes(target_date, ranking_rows)
 
@@ -1530,10 +1577,13 @@ def get_theme_ranking(
         }
         for stat in analysis["child_stats"]
     }
+    apply_live_broken_changes(list(child_ranking.values()), live_lookup)
     apply_strong_stocks(
         list(child_ranking.values()), recent_strong, role_overrides, target_date
     )
     enrich_strong_changes(target_date, list(child_ranking.values()))
+    # 全部标签始终展示涨跌幅：竞价窗口内为实时值，其余时间为该交易日存储值
+    stock_changes = db_store.load_ranking_stock_changes(target_date, live_lookup)
 
     batch = db_store.get_batch(target_date) or {}
     batch_stats = batch.get("stats") or {}
@@ -1554,6 +1604,7 @@ def get_theme_ranking(
         "mid_cap": analysis["mid_cap"],
         "columns": st.RANKING_COLUMNS,
         "ranking": ranking_rows,
+        "stock_changes": stock_changes,
         "broken_available": bool(batch_stats.get("broken_available")),
         "generated_at": generated_at,
     }

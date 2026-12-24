@@ -22,6 +22,7 @@ import db_store
 TZ = ZoneInfo("Asia/Shanghai")
 SAMPLE_WINDOW = 30.0
 SESSION_WINDOWS = ((9 * 60 + 25, 11 * 60 + 31), (13 * 60, 15 * 60 + 5))
+PREOPEN_WINDOW = (9 * 60 + 15, 9 * 60 + 35)  # 集合竞价读时叠加最新价的窗口
 DEFAULT_INTERVAL = 6.0
 MAX_BACKOFF = 60.0
 
@@ -47,6 +48,19 @@ def _to_float(value):
 def _in_session(now: datetime) -> bool:
     minute = now.hour * 60 + now.minute
     return any(start <= minute <= end for start, end in SESSION_WINDOWS)
+
+
+def preopen_auction_active(latest_date: str | None, now: datetime | None = None) -> bool:
+    """集合竞价窗口（工作日 09:15–09:35）且最新批次仍是上一交易日。"""
+    if not latest_date:
+        return False
+    now = now or datetime.now(TZ)
+    if now.weekday() >= 5:
+        return False
+    minute = now.hour * 60 + now.minute
+    if not (PREOPEN_WINDOW[0] <= minute < PREOPEN_WINDOW[1]):
+        return False
+    return str(latest_date) < now.strftime("%Y%m%d")
 
 
 def _price_interval() -> float:
@@ -89,6 +103,9 @@ def _tracked_codes() -> list[str]:
                 db_store.load_recent_strong_stocks(date, db_store.STRONG_STOCK_DAYS) or {}
             ).values():
                 codes.update(str(item.get("code") or "") for item in items or [])
+            if preopen_auction_active(date):
+                # 竞价阶段：历史龙头/近三日涨停表现/炸板股也要有实时价供排名页读时叠加
+                codes.update(db_store.load_ranking_price_codes(date))
     except Exception:  # noqa: BLE001 - 数据库抖动时只保留自选
         pass
     try:

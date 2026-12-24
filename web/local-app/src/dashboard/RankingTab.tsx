@@ -57,6 +57,7 @@ function StockTags({
   raw,
   variant,
   marks,
+  changes,
   weak,
   ths,
   manual,
@@ -65,6 +66,7 @@ function StockTags({
   raw: unknown;
   variant: 'leader' | 'normal' | 'other';
   marks: StockMarksIndex;
+  changes?: Record<string, number | null>;
   weak?: string[];
   ths?: string[];
   manual?: string[];
@@ -84,6 +86,9 @@ function StockTags({
       {items.map((item, index) => {
         const target = item.target || item.name;
         const marked = isStockMarked(marks, null, target);
+        const rawChange = changes ? changes[target] ?? changes[item.name] : undefined;
+        const changeNum = rawChange === null || rawChange === undefined ? null : Number(rawChange);
+        const change = changeNum !== null && Number.isFinite(changeNum) ? changeNum : null;
         return (
           <div
             key={`${target}-${index}`}
@@ -118,6 +123,9 @@ function StockTags({
                 ({item.board}板)
               </span>
             )}
+            <span className={`stock-change change--${changeClass(change)}`}>
+              {changeText(change)}
+            </span>
           </div>
         );
       })}
@@ -446,6 +454,7 @@ function ThemeRow({
           raw={row['龙头']}
           variant={isOther ? 'other' : 'leader'}
           marks={marks}
+          changes={data.stock_changes}
           weak={row['弱归属']}
           ths={row['同花顺归属']}
           manual={row['手工归属']}
@@ -463,6 +472,7 @@ function ThemeRow({
           raw={row['中军']}
           variant={isOther ? 'other' : 'normal'}
           marks={marks}
+          changes={data.stock_changes}
           weak={row['弱归属']}
           ths={row['同花顺归属']}
           manual={row['手工归属']}
@@ -474,6 +484,7 @@ function ThemeRow({
           raw={isOther ? row['成分股'] : row['跟风']}
           variant={isOther ? 'other' : 'normal'}
           marks={marks}
+          changes={data.stock_changes}
           weak={row['弱归属']}
           ths={row['同花顺归属']}
           manual={row['手工归属']}
