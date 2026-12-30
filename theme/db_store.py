@@ -2513,6 +2513,37 @@ def find_watch_group_by_name(name: str, exclude_id: int | None = None) -> dict |
     }
 
 
+def load_watch_group_stocks(name: str) -> list[dict]:
+    """按分组名取成员（组内顺序），用于「近期」列。表/列缺失时返回空列表。"""
+    try:
+        try:
+            rows = _read(
+                "SELECT gs.code, COALESCE(s.name, gs.code) AS name "
+                "FROM watch_group g "
+                "JOIN watch_group_stock gs ON gs.group_id = g.id "
+                "LEFT JOIN watch_stock s ON s.code = gs.code "
+                "WHERE g.name = %s "
+                "ORDER BY gs.sort_order, gs.added_at, gs.code",
+                (name,),
+            )
+        except pymysql.err.ProgrammingError:
+            rows = _read(
+                "SELECT gs.code, COALESCE(s.name, gs.code) AS name "
+                "FROM watch_group g "
+                "JOIN watch_group_stock gs ON gs.group_id = g.id "
+                "LEFT JOIN watch_stock s ON s.code = gs.code "
+                "WHERE g.name = %s "
+                "ORDER BY gs.added_at, gs.code",
+                (name,),
+            )
+    except pymysql.err.ProgrammingError:
+        return []
+    return [
+        {"code": str(row["code"]), "name": str(row["name"])}
+        for row in rows
+    ]
+
+
 def get_watch_group(group_id: int) -> dict | None:
     row = _read_one(
         "SELECT id, name, sort_order, is_default FROM watch_group WHERE id = %s",

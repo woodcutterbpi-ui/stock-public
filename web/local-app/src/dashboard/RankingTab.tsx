@@ -1,7 +1,10 @@
+import { useState } from 'react';
+import { App as AntdApp, Input, Modal } from 'antd';
 import {
   boardLevel,
   changeClass,
   changeText,
+  fetchStockThemes,
   formatNumber,
   isNumberRank,
   parseHistoryList,
@@ -12,6 +15,8 @@ import {
   type StockMarksIndex,
   isStockMarked,
 } from '../dashboard';
+import { errorText, fetchWatchlist, resolveStockSymbol, type WatchlistData } from '../watchlist';
+import { dashboardWrite } from './admin';
 
 export interface StockOpenHandler {
   (code: string | null | undefined, name: string | null | undefined): void;
@@ -28,6 +33,8 @@ interface Props {
   onOpenStock: StockOpenHandler;
   onAdjustRole?: (theme: string) => void;
   marks: StockMarksIndex;
+  canEdit?: boolean;
+  onRecentChanged?: () => void;
 }
 
 function Star({ marked }: { marked: boolean }) {
@@ -343,6 +350,69 @@ function StrongTags({
   );
 }
 
+function RecentTags({
+  items,
+  marks,
+  onOpenStock,
+  canEdit,
+  onRemove,
+}: {
+  items: RankingRow['近期'];
+  marks: StockMarksIndex;
+  onOpenStock: StockOpenHandler;
+  canEdit?: boolean;
+  onRemove?: (code: string, name: string) => void;
+}) {
+  if (!Array.isArray(items) || items.length === 0) return <span className="role-empty">—</span>;
+  return (
+    <div className="tag-list tag-list--recent">
+      {items.map((item, index) => {
+        const code = item?.code ? String(item.code) : '';
+        const name = item && (item.name || item.code) ? String(item.name || item.code) : '';
+        if (!name) return null;
+        const change = item?.change_pct !== null && item?.change_pct !== undefined
+          ? Number(item.change_pct)
+          : null;
+        const marked = isStockMarked(marks, code, name);
+        return (
+          <div
+            key={`${code}-${index}`}
+            className={`stock-tag stock-tag--recent${marked ? ' is-starred' : ''}`}
+          >
+            <Star marked={marked} />
+            <span
+              className="stock-name stock-name--chart"
+              data-stock-code={code}
+              data-stock-name={name}
+              title="点击查看走势"
+              onClick={() => onOpenStock(code, name)}
+            >
+              {name}
+            </span>
+            <span className={`stock-change change--${changeClass(Number.isFinite(change) ? change : null)}`}>
+              {changeText(Number.isFinite(change) ? change : null)}
+            </span>
+            {code && <span className="stock-code">{code}</span>}
+            {canEdit && (
+              <button
+                className="recent-remove-btn"
+                type="button"
+                title="从近期移除"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRemove?.(code, name);
+                }}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function ChildChips({
   row,
   data,
@@ -399,6 +469,9 @@ function ThemeRow({
   onOpenStock,
   onAdjustRole,
   onChildView,
+  canEdit,
+  onAddRecent,
+  onRemoveRecent,
 }: {
   row: RankingRow;
   data: RankingPayload;
@@ -407,6 +480,9 @@ function ThemeRow({
   onOpenStock: StockOpenHandler;
   onAdjustRole?: (theme: string) => void;
   onChildView: (theme: string | null) => void;
+  canEdit?: boolean;
+  onAddRecent?: (theme: string) => void;
+  onRemoveRecent?: (code: string, name: string) => void;
 }) {
   const isChild = row['子板块'] === true;
   const isOther = !isChild && !isNumberRank(row['排名']);
@@ -447,6 +523,27 @@ function ThemeRow({
           <Metric label="涨停" value={row['涨停数']} />
           <Metric label="最高板" value={row['最高板']} />
           <Metric label="评分" value={row['评分']} accent />
+        </div>
+      </div>
+      <div className="cell role-cell role-recent">
+        <div className="recent-cell">
+          <RecentTags
+            items={row['近期']}
+            marks={marks}
+            onOpenStock={onOpenStock}
+            canEdit={canEdit}
+            onRemove={(code, name) => onRemoveRecent?.(code, name)}
+          />
+          {canEdit && (
+            <button
+              className="recent-add-btn"
+              type="button"
+              title={theme && theme !== '其它' ? `加入近期并手工归属到「${theme}」` : '加入近期'}
+              onClick={() => onAddRecent?.(theme || '其它')}
+            >
+              ＋
+            </button>
+          )}
         </div>
       </div>
       <div className="cell role-cell role-leader">
@@ -512,6 +609,10 @@ const TABLE_HEAD = (
       <span className="th-title">题材</span>
       <span className="th-sub">排名 / 关键指标</span>
     </div>
+    <div className="th th--recent">
+      <span className="th-title">近期</span>
+      <span className="th-sub">自选·近期 · 手动可调</span>
+    </div>
     <div className="th th--leader">
       <div className="th-leader-line">
         <span className="th-title">龙头</span>
@@ -567,7 +668,7 @@ function Skeleton() {
                 <div className="sk sk-metric" />
               </div>
             </div>
-            {[0, 1, 2, 3, 4, 5].map((cell) => (
+            {[0, 1, 2, 3, 4, 5, 6, 7].map((cell) => (
               <div className="cell role-cell" key={cell}>
                 <div className="skeleton-tags">
                   <div className="sk sk-tag" />
@@ -593,7 +694,164 @@ export default function RankingTab({
   onOpenStock,
   onAdjustRole,
   marks,
+  canEdit,
+  onRecentChanged,
 }: Props) {
+  const { message, modal } = AntdApp.useApp();
+  const [recentTheme, setRecentTheme] = useState<string | null>(null);
+  const [recentInput, setRecentInput] = useState('');
+  const [recentBusy, setRecentBusy] = useState(false);
+
+  const openRecentAdd = (theme: string) => {
+    setRecentTheme(theme);
+    setRecentInput('');
+  };
+
+  const closeRecentAdd = () => {
+    if (recentBusy) return;
+    setRecentTheme(null);
+  };
+
+  const addRecentStocks = async () => {
+    const theme = recentTheme;
+    if (!theme || recentBusy) return;
+    const tokens = recentInput
+      .split(/[,，、\s]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (!tokens.length) {
+      message.warning('请输入股票代码或名称');
+      return;
+    }
+    setRecentBusy(true);
+    try {
+      const watch = await fetchWatchlist(apiBase);
+      const recentGroup = (watch.groups || []).find((group) => group.name === '近期');
+      if (!recentGroup) {
+        throw new Error('未找到「近期」分组，请先在「我的自选」中创建「近期」分组');
+      }
+      const added: string[] = [];
+      const failed: string[] = [];
+      for (const token of tokens) {
+        try {
+          const symbol = await resolveStockSymbol(apiBase, token);
+          const code = symbol.code;
+          const existing = (watch.stocks || []).find((stock) => stock.code === code);
+          const name = existing?.name || symbol.name || token;
+          const groupIds = existing
+            ? Array.from(new Set([...(existing.group_ids || []).map(Number), recentGroup.id]))
+            : [recentGroup.id];
+          await dashboardWrite(apiBase, '/api/watchlist/stocks', 'POST', {
+            code,
+            name,
+            group_ids: groupIds,
+          });
+          if (theme !== '其它') {
+            const cfg = await fetchStockThemes(apiBase, { code });
+            const manual = Array.isArray(cfg.manual) ? cfg.manual : [];
+            const exclude = (Array.isArray(cfg.exclude) ? cfg.exclude : []).filter(
+              (item) => item !== theme,
+            );
+            if (!manual.includes(theme)) {
+              await dashboardWrite(apiBase, '/api/stock-themes', 'PUT', {
+                date: cfg.editable_date || cfg.date,
+                code: cfg.code || code,
+                name: cfg.name || name,
+                manual: [...manual, theme],
+                exclude,
+              });
+            }
+          }
+          added.push(name);
+        } catch (error) {
+          failed.push(`${token}（${errorText(error)}）`);
+        }
+      }
+      if (added.length) {
+        message.success(
+          `已加入近期：${added.join('、')}${theme !== '其它' ? `（归属「${theme}」）` : ''}`,
+        );
+      }
+      if (failed.length) {
+        message.error(`以下标的未加入：${failed.join('；')}`);
+      }
+      if (added.length) {
+        setRecentTheme(null);
+        onRecentChanged?.();
+      }
+    } catch (error) {
+      message.error(`加入近期失败：${errorText(error)}`);
+    } finally {
+      setRecentBusy(false);
+    }
+  };
+
+  const removeRecentStock = async (code: string, name: string) => {
+    let watch: WatchlistData;
+    try {
+      watch = await fetchWatchlist(apiBase);
+    } catch (error) {
+      message.error(`读取自选失败：${errorText(error)}`);
+      return;
+    }
+    const recentGroup = (watch.groups || []).find((group) => group.name === '近期');
+    const observeGroup = (watch.groups || []).find((group) => group.name === '观察');
+    const existing = (watch.stocks || []).find((stock) => stock.code === code);
+    if (!recentGroup || !existing) {
+      message.warning('该标的已不在「近期」中，请刷新后重试');
+      return;
+    }
+    let joinObserve = false;
+    if (observeGroup) {
+      joinObserve = await new Promise<boolean>((resolve) => {
+        modal.confirm({
+          title: `将「${name}」从「近期」移出，是否加入「观察」组？`,
+          content: '选择“是”将加入「观察」组并保留在自选；选择“否”仅从「近期」移出。',
+          okText: '是，加入观察',
+          cancelText: '否',
+          centered: true,
+          closable: false,
+          maskClosable: false,
+          keyboard: false,
+          onOk: () => resolve(true),
+          onCancel: () => resolve(false),
+        });
+      });
+    }
+    try {
+      const groupIds = (existing.group_ids || [])
+        .map(Number)
+        .filter((id) => id !== recentGroup.id);
+      if (joinObserve && observeGroup) groupIds.push(observeGroup.id);
+      await dashboardWrite(apiBase, '/api/watchlist/stocks', 'POST', {
+        code: existing.code,
+        name: existing.name || name,
+        group_ids: Array.from(new Set(groupIds)),
+      });
+      const cfg = await fetchStockThemes(apiBase, { code: existing.code });
+      const hasMapping =
+        (Array.isArray(cfg.manual) && cfg.manual.length > 0) ||
+        (Array.isArray(cfg.exclude) && cfg.exclude.length > 0);
+      if (hasMapping) {
+        await dashboardWrite(apiBase, '/api/stock-themes', 'PUT', {
+          date: cfg.editable_date || cfg.date,
+          code: cfg.code || existing.code,
+          name: cfg.name || existing.name || name,
+          manual: [],
+          exclude: [],
+        });
+      }
+      message.success(
+        joinObserve
+          ? `已从「近期」移至「观察」：${name}`
+          : `已从「近期」移出：${name}`,
+      );
+      onRecentChanged?.();
+    } catch (error) {
+      message.error(`移除失败：${errorText(error)}`);
+    }
+  };
+
   if (error && !data) {
     return (
       <div className="state state--error">
@@ -670,6 +928,9 @@ export default function RankingTab({
               onOpenStock={onOpenStock}
               onAdjustRole={onAdjustRole}
               onChildView={onChildView}
+              canEdit={canEdit}
+              onAddRecent={openRecentAdd}
+              onRemoveRecent={(code, name) => void removeRecentStock(code, name)}
             />
           ))}
         </div>
@@ -686,6 +947,33 @@ export default function RankingTab({
           {expandedChildCount ? `（含 ${expandedChildCount} 个子板块）` : ''}
         </span>
       </div>
+      {recentTheme && (
+        <Modal
+          open
+          title={`加入近期${recentTheme !== '其它' ? ` · ${recentTheme}` : ''}`}
+          okText="加入"
+          cancelText="取消"
+          confirmLoading={recentBusy}
+          onOk={() => void addRecentStocks()}
+          onCancel={closeRecentAdd}
+          destroyOnClose
+        >
+          <div className="recent-add-modal">
+            <p className="recent-add-hint">
+              输入股票代码或名称（逗号 / 空格分隔）；加入自选「近期」分组
+              {recentTheme !== '其它' ? `，并手工归属到「${recentTheme}」` : ''}。
+            </p>
+            <Input
+              autoFocus
+              disabled={recentBusy}
+              value={recentInput}
+              onChange={(event) => setRecentInput(event.target.value)}
+              onPressEnter={() => void addRecentStocks()}
+              placeholder="如 600000 或 浦发银行"
+            />
+          </div>
+        </Modal>
+      )}
     </>
   );
 }

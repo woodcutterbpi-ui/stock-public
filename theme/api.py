@@ -48,6 +48,7 @@ import tickflow_client as tc
 import users
 import watchlist
 import watchlist_quotes
+import watch_recent
 from almanac.service import calendar_payload, display_mode_payload
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -684,7 +685,26 @@ def upsert_watchlist_stock(
     payload: watchlist.StockUpsertRequest,
     _admin: dict = Depends(require_admin),
 ):
-    return watchlist.upsert_stock(payload.model_dump())
+    result = watchlist.upsert_stock(payload.model_dump())
+    try:
+        stock = result.get("stock") or {}
+        code = str(stock.get("code") or "")
+        recent_group = db_store.find_watch_group_by_name(watch_recent.RECENT_GROUP_NAME)
+        in_recent = bool(
+            recent_group and recent_group["id"] in (stock.get("group_ids") or [])
+        )
+        if in_recent:
+            concepts = watch_recent.load_concepts()
+            ths = watch_recent.load_ths()
+            if code and (code not in concepts or code not in ths):
+                threading.Thread(
+                    target=watch_recent.refresh_member, args=(code,), daemon=True
+                ).start()
+        else:
+            watch_recent.remove_concepts(code)
+    except Exception:  # noqa: BLE001 - 概念快照维护不影响自选写入
+        pass
+    return result
 
 
 @app.delete("/api/watchlist/stocks/{code}")
@@ -692,7 +712,12 @@ def delete_watchlist_stock(
     code: str,
     _admin: dict = Depends(require_admin),
 ):
-    return watchlist.delete_stock(code)
+    result = watchlist.delete_stock(code)
+    try:
+        watch_recent.remove_concepts(str(result.get("code") or code))
+    except Exception:  # noqa: BLE001
+        pass
+    return result
 
 
 @app.put("/api/watchlist/groups/{group_id}/order")
@@ -1123,6 +1148,39 @@ def enrich_strong_changes(target_date: str, rows: list) -> None:
         item["change_pct"] = changes.get(str(item["code"]))
 
 
+def enrich_recent_changes(target_date: str, rows: list, live_lookup=None) -> None:
+    """给「近期」列补涨跌幅，口径与页面其它个股标签一致。
+
+    竞价窗口（live_lookup 非空）取实时价；非竞价的最新交易日取价格层快照；
+    历史日期置 None（前端显示 —）。
+    """
+    items = [
+        item for row in rows for item in (row.get("近期") or [])
+        if isinstance(item, dict) and item.get("code")
+    ]
+    if not items:
+        return
+    if live_lookup is not None:
+        for item in items:
+            item["change_pct"] = live_lookup(str(item["code"]))
+        return
+    try:
+        latest = latest_date()
+    except Exception:  # noqa: BLE001 - 行情增强不应影响榜单
+        latest = None
+    if not latest or target_date != latest:
+        for item in items:
+            item["change_pct"] = None
+        return
+    codes = sorted({str(item["code"]) for item in items})
+    changes = {
+        code: entry.get("change_pct")
+        for code, entry in live_quotes.get_many(codes).items()
+    }
+    for item in items:
+        item["change_pct"] = changes.get(str(item["code"]))
+
+
 def effective_strong_items(theme: str, recent: dict, overrides: dict,
                            target_date: str) -> list[dict]:
     """题材的强势股展示列表：人工调整优先（空列表即显式清空），否则沿用窗口内
@@ -1216,7 +1274,8 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
             role_overrides: dict | None = None,
             children: dict | None = None,
             child_aliases: dict | None = None,
-            ths_map: dict | None = None) -> dict:
+            ths_map: dict | None = None,
+            recent_by_theme: dict | None = None) -> dict:
     children = children or {}
     child_aliases = child_aliases or {}
     mid_amount = median(to_float(row["成交额"]) for row in stocks)
@@ -1349,7 +1408,7 @@ def analyze(stocks: list, keyword_map: dict, themes: list, aliases: dict, manual
     }
     ranking = build_ranking(
         stats, history, yesterday, stocks, assigned_codes, other_heat,
-        broken_by_theme, other_broken,
+        broken_by_theme, other_broken, recent_by_theme,
     )
     return {
         "mid_amount": mid_amount,
@@ -1408,23 +1467,27 @@ def stat_fields(stat: dict, history: dict, yesterday: dict,
 def build_ranking(stats: list, history: dict, yesterday: dict, stocks: list,
                   assigned_codes: set, other_heat: dict | None = None,
                   broken_by_theme: dict | None = None,
-                  other_broken: list | None = None) -> dict:
+                  other_broken: list | None = None,
+                  recent_by_theme: dict | None = None) -> dict:
     other_heat = other_heat or {}
     broken_by_theme = broken_by_theme or {}
     other_broken = other_broken or []
+    recent_by_theme = recent_by_theme or {}
 
     stats = sorted(stats, key=lambda stat: (-stat["score"], -stat["breadth"]))
     ranking_rows = [
         {
             "排名": index,
             **stat_fields(stat, history, yesterday, broken_by_theme.get(stat["theme"])),
+            "近期": recent_by_theme.get(stat["theme"], []),
         }
         for index, stat in enumerate(stats, 1)
     ]
 
     other_stocks = [row for row in stocks if str(row["代码"]) not in assigned_codes]
+    other_recent = recent_by_theme.get(watch_recent.OTHER, [])
     other = None
-    if other_stocks or other_broken:
+    if other_stocks or other_broken or other_recent:
         other = {
             "排名": "—",
             "题材": "其它",
@@ -1443,6 +1506,7 @@ def build_ranking(stats: list, history: dict, yesterday: dict, stocks: list,
             "跟风": "—",
             "标记": [],
             "强势股": [],
+            "近期": other_recent,
             "成分股": "、".join(
                 f"{row['名称']}({to_int(row['连板数'], 1)}板)"
                 for row in sorted(
@@ -1548,11 +1612,20 @@ def get_theme_ranking(
     yesterday = load_yesterday(target_date, live_lookup)
     role_overrides = theme_roles.load_overrides(target_date)
     recent_strong = db_store.load_recent_strong_stocks(target_date)
+    recent_members = watch_recent.load_recent_members()
+    recent_concepts = watch_recent.load_concepts()
+    recent_ths = watch_recent.load_ths()
+    recent_by_theme = watch_recent.classify_recent_members(
+        recent_members, keyword_map, ths_map, recent_concepts, recent_ths,
+        theme_list, aliases, manual, excludes, disabled_aliases,
+        children, child_aliases,
+    )
     analysis = analyze(
         stocks, keyword_map, theme_list, aliases, manual, excludes, history, yesterday,
         disabled_aliases, broken_stocks, broken_keyword_map,
         role_overrides=role_overrides,
         children=children, child_aliases=child_aliases, ths_map=ths_map,
+        recent_by_theme=recent_by_theme,
     )
     ranking_rows = analysis["ranking_rows"]
     if explicit:
@@ -1574,6 +1647,7 @@ def get_theme_ranking(
             "排名": "—",
             "父题材": children[stat["theme"]],
             "子板块": True,
+            "近期": recent_by_theme.get(stat["theme"], []),
         }
         for stat in analysis["child_stats"]
     }
@@ -1582,6 +1656,11 @@ def get_theme_ranking(
         list(child_ranking.values()), recent_strong, role_overrides, target_date
     )
     enrich_strong_changes(target_date, list(child_ranking.values()))
+    enrich_recent_changes(
+        target_date,
+        ranking_rows + list(child_ranking.values()),
+        live_lookup,
+    )
     # 全部标签始终展示涨跌幅：竞价窗口内为实时值，其余时间为该交易日存储值
     stock_changes = db_store.load_ranking_stock_changes(target_date, live_lookup)
 

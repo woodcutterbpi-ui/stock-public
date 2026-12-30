@@ -182,6 +182,13 @@ export interface StrongStock {
   change_pct?: number | null;
 }
 
+/** 题材看板「近期」列：自选「近期」分组成员，按排名同口径归类 */
+export interface RecentStock {
+  code?: string;
+  name?: string;
+  change_pct?: number | null;
+}
+
 export interface BrokenStock {
   code: string;
   name: string;
@@ -206,6 +213,7 @@ export interface RankingRow {
   跟风?: string;
   成分股?: string;
   强势股?: StrongStock[];
+  近期?: RecentStock[];
   弱归属?: string[];
   同花顺归属?: string[];
   手工归属?: string[];

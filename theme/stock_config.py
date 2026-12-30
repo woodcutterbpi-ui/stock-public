@@ -376,6 +376,20 @@ def stock_theme_payload(code: str | None, name: str | None, date: str | None) ->
         )
 
     latest = _latest_date()
+    concepts = stock["concepts"] if stock else []
+    if not concepts and code_value:
+        # 非涨停股（如自选「近期」成员）用加入时抓的概念快照兜底，便于编辑弹层参考
+        try:
+            import watch_recent
+
+            concepts = [
+                {"name": concept, "heat": heat}
+                for concept, heat in watch_recent.load_concepts().get(
+                    str(code_value), []
+                )
+            ]
+        except Exception:  # noqa: BLE001 - 概念兜底失败不影响编辑弹层
+            concepts = []
     return {
         "date": target,
         "config_version": version,
@@ -399,7 +413,7 @@ def stock_theme_payload(code: str | None, name: str | None, date: str | None) ->
         "assigned_weak": assigned_weak,
         "assigned_ths": assigned_ths,
         "assigned_children": assigned_children,
-        "concepts": stock["concepts"] if stock else [],
+        "concepts": concepts,
     }
 
 

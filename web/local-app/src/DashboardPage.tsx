@@ -1207,6 +1207,11 @@ export default function DashboardPage({
                   : undefined
               }
               marks={marks}
+              canEdit={canEdit}
+              onRecentChanged={() => {
+                void reloadWatchlist();
+                refreshActiveView();
+              }}
             />
           </div>
         </div>
