@@ -152,6 +152,7 @@ def upsert_stock(payload: dict) -> dict:
 
     if raw_code:
         code = _clean_code(raw_code)
+        code = stock_lookup.canonical_code(code) or code
         name = raw_name or stock_lookup.resolve_name(code)
     else:
         if not raw_name:

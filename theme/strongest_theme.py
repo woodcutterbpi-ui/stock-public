@@ -236,6 +236,8 @@ def effective_alias_maps(raw_aliases: dict, parents: dict, flags: dict) -> tuple
 
 
 def em_symbol(code: str) -> str:
+    if code.startswith(("4", "8", "92")):
+        return "BJ" + code
     if code.startswith(("6", "9")):
         return "SH" + code
     if code.startswith(("0", "2", "3")):

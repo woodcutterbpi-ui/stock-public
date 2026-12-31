@@ -57,6 +57,8 @@ def _num(value):
 
 
 def _secid(code: str) -> str:
+    if code.startswith(("4", "8", "92")):
+        return "0." + code
     return ("1." if code.startswith(("6", "9")) else "0.") + code
 
 

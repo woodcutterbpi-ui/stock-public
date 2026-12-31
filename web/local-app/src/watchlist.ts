@@ -155,10 +155,14 @@ export function findStock(data: WatchlistData | null, code: string): WatchStock 
 }
 
 export function normalizeCode(text: string): string {
-  return String(text || '').trim().toUpperCase().split('.')[0];
+  return String(text || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\.(SH|SZ|BJ)$/, '')
+    .replace(/^(SH|SZ|BJ)/, '');
 }
 
-export const CODE_RE = /^\d{6}(\.(SH|SZ|BJ))?$/i;
+export const CODE_RE = /^(?:(?:SH|SZ|BJ))?\d{6}(?:\.(?:SH|SZ|BJ))?$/i;
 
 export function formatQuotePrice(value: unknown): string {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
