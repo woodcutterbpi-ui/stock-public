@@ -72,6 +72,19 @@ interface StockDrag {
   pointerId: number;
 }
 
+type QuoteSortKey = 'change' | 'speed';
+
+interface QuoteSortState {
+  key: QuoteSortKey;
+  dir: 'asc' | 'desc';
+}
+
+function finiteQuote(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 /** 从来源分组移出时提示是否转入目标分组（按分组名称匹配；默认分组不提示）。 */
 const GROUP_MOVE_RULES: Array<{ sourceName: string; targetName: string }> = [
   { sourceName: '近期', targetName: '观察' },
@@ -101,6 +114,7 @@ export default function WatchlistPage({
   const [quickBusy, setQuickBusy] = useState(false);
   const [refreshBusy, setRefreshBusy] = useState(false);
   const [orderBusy, setOrderBusy] = useState(false);
+  const [quoteSort, setQuoteSort] = useState<QuoteSortState | null>(null);
   const [drag, setDrag] = useState<StockDrag | null>(null);
   const [ctx, setCtx] = useState<ContextMenuState | null>(null);
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
@@ -267,13 +281,32 @@ export default function WatchlistPage({
   const stocks = data?.stocks || [];
   const groups = useMemo(() => orderedGroups(data?.groups || [], groupOrder), [data, groupOrder]);
   const counts = useMemo(() => groupCounts(data), [data]);
-  const visibleStocks = useMemo(() => {
+  const baseStocks = useMemo(() => {
     if (tab === 'all') return stocks;
     const groupId = Number(tab);
     if (!Number.isFinite(groupId)) return [];
     const members = stocks.filter((stock) => (stock.group_ids || []).includes(groupId));
     return applyGroupOrder(members, data?.group_orders?.[String(groupId)]);
   }, [stocks, tab, data]);
+  const visibleStocks = useMemo(() => {
+    if (!quoteSort) return baseStocks;
+    const { key, dir } = quoteSort;
+    const valueOf = (stock: WatchStock): number | null => {
+      const quote = quoteState.map[stock.code];
+      if (!quote) return null;
+      if (key === 'change') return finiteQuote(quote.change_pct);
+      const speed10 = finiteQuote(quote.speed_10s);
+      return speed10 !== null ? speed10 : finiteQuote(quote.speed_30s);
+    };
+    return [...baseStocks].sort((a, b) => {
+      const va = valueOf(a);
+      const vb = valueOf(b);
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      return dir === 'asc' ? va - vb : vb - va;
+    });
+  }, [baseStocks, quoteSort, quoteState.map]);
   const selectedStocks = useMemo(
     () => stocks.filter((stock) => selected.includes(stock.code)),
     [stocks, selected],
@@ -446,6 +479,7 @@ export default function WatchlistPage({
   const commitOrder = useCallback(
     async (next: string[], successText: string) => {
       if (orderBusy) return;
+      if (quoteSort) return;
       if (tab !== 'all' && !Number.isFinite(Number(tab))) return;
       setOrderBusy(true);
       try {
@@ -462,11 +496,15 @@ export default function WatchlistPage({
         setOrderBusy(false);
       }
     },
-    [adminWrite, loadWatchlist, message, orderBusy, tab],
+    [adminWrite, loadWatchlist, message, orderBusy, quoteSort, tab],
   );
 
   const moveStock = async (code: string, action: MoveAction) => {
     if (orderBusy) return;
+    if (quoteSort) {
+      message.info('当前按行情排序查看，请先清除涨幅/涨速排序再调整手动顺序');
+      return;
+    }
     if (tab !== 'all' && !Number.isFinite(Number(tab))) return;
     const visible = visibleStocks.map((stock) => stock.code);
     const index = visible.indexOf(code);
@@ -513,7 +551,7 @@ export default function WatchlistPage({
     code: string,
     index: number,
   ) => {
-    if (!canEdit || orderBusy || drag) return;
+    if (!canEdit || orderBusy || drag || quoteSort) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1044,8 +1082,8 @@ export default function WatchlistPage({
             width: 32,
             render: (_value: unknown, record: WatchStock, index: number) => (
               <span
-                className={`watch-drag-grip${orderBusy ? ' is-busy' : ''}`}
-                title="拖动排序"
+                className={`watch-drag-grip${orderBusy || quoteSort ? ' is-busy' : ''}`}
+                title={quoteSort ? '清除涨幅/涨速排序后可拖动' : '拖动排序'}
                 onPointerDown={(event) => startStockDrag(event, record.code, index)}
                 onPointerMove={moveStockDrag}
                 onPointerUp={endStockDrag}
@@ -1111,6 +1149,11 @@ export default function WatchlistPage({
       key: 'change',
       width: 84,
       align: 'right',
+      sorter: true,
+      sortDirections: ['descend', 'ascend'],
+      sortOrder: quoteSort?.key === 'change'
+        ? (quoteSort.dir === 'desc' ? 'descend' : 'ascend')
+        : null,
       render: (_value, record) => {
         const quote = quoteState.map[record.code];
         return (
@@ -1125,6 +1168,11 @@ export default function WatchlistPage({
       key: 'speed',
       width: 86,
       align: 'right',
+      sorter: true,
+      sortDirections: ['descend', 'ascend'],
+      sortOrder: quoteSort?.key === 'speed'
+        ? (quoteSort.dir === 'desc' ? 'descend' : 'ascend')
+        : null,
       render: (_value, record) => {
         const quote = quoteState.map[record.code];
         const speed10 = quote?.speed_10s;
@@ -1183,18 +1231,19 @@ export default function WatchlistPage({
         if (!canEdit) return <span className="tag-empty">—</span>;
         const atTop = index === 0;
         const atBottom = index === visibleStocks.length - 1;
+        const manualLocked = Boolean(quoteSort);
         return (
           <div className="watch-row-ops">
-            <Button size="small" type="text" disabled={atTop} title="置顶" onClick={() => void moveStock(record.code, 'top')}>
+            <Button size="small" type="text" disabled={atTop || manualLocked} title="置顶" onClick={() => void moveStock(record.code, 'top')}>
               顶
             </Button>
-            <Button size="small" type="text" disabled={atTop} title="上移" onClick={() => void moveStock(record.code, 'up')}>
+            <Button size="small" type="text" disabled={atTop || manualLocked} title="上移" onClick={() => void moveStock(record.code, 'up')}>
               ↑
             </Button>
-            <Button size="small" type="text" disabled={atBottom} title="下移" onClick={() => void moveStock(record.code, 'down')}>
+            <Button size="small" type="text" disabled={atBottom || manualLocked} title="下移" onClick={() => void moveStock(record.code, 'down')}>
               ↓
             </Button>
-            <Button size="small" type="text" disabled={atBottom} title="置底" onClick={() => void moveStock(record.code, 'bottom')}>
+            <Button size="small" type="text" disabled={atBottom || manualLocked} title="置底" onClick={() => void moveStock(record.code, 'bottom')}>
               底
             </Button>
             <Button size="small" onClick={() => void openGroupDialog(record.code)}>
@@ -1253,6 +1302,11 @@ export default function WatchlistPage({
       if (stamp) text += ` · ${stamp} 更新`;
       text += quoteState.trading ? ` · 行情每 ${quotePollSeconds} 秒自动刷新` : ' · 非交易时段，自动刷新已暂停';
       if (quoteState.degraded) text += '（部分数据降级）';
+      if (quoteSort) {
+        text += ` · 按${quoteSort.key === 'change' ? '涨幅' : '涨速'}${
+          quoteSort.dir === 'desc' ? '降序' : '升序'
+        }查看（仅展示，不改变手动顺序）`;
+      }
       return { text, error: quoteState.degraded };
     }
     return { text: '自选加载后开始拉取实时行情。', error: false };
@@ -1370,6 +1424,19 @@ export default function WatchlistPage({
           size="middle"
           scroll={{ x: canEdit ? 1140 : 1100 }}
           locale={{ emptyText }}
+          onChange={(_pagination, _filters, sorter) => {
+            const single = Array.isArray(sorter) ? sorter[0] : sorter;
+            const columnKey = single?.columnKey;
+            const order = single?.order;
+            if ((columnKey === 'change' || columnKey === 'speed') && order) {
+              setQuoteSort({
+                key: columnKey,
+                dir: order === 'ascend' ? 'asc' : 'desc',
+              });
+            } else {
+              setQuoteSort(null);
+            }
+          }}
           rowClassName={(record, index) => {
             const quote = quoteState.map[record.code];
             const classes: string[] = [];
